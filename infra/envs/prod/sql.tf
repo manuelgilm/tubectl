@@ -8,7 +8,7 @@
 resource "azurerm_mssql_server" "this" {
   name                = local.sql_server_name
   resource_group_name = data.azurerm_resource_group.this.name
-  location            = var.location
+  location            = coalesce(var.sql_location, var.location)
   version             = "12.0"
 
   minimum_tls_version                  = "1.2"
