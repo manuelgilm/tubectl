@@ -24,9 +24,10 @@ location            = "eastus"
 sql_admin_login     = "you@example.com"
 sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
 
-# Pin by digest or commit SHA in real deployments; "bootstrap" is a placeholder
-# that lets the infrastructure apply before the first image exists.
-worker_image = "ghcr.io/manuelgilm/tubectl-worker:bootstrap"
+# The Container Apps Job validates the image at creation, so the tag must
+# already exist and be publicly pullable. Pin by digest or commit SHA for
+# reproducible deployments; `latest` is only a development convenience.
+worker_image = "ghcr.io/manuelgilm/tubectl-worker:latest"
 
 mlflow_server_url    = "https://sandbox-mlflow.gilmanuel.com"
 mlflow_experiment_id = "0"
