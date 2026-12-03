@@ -11,7 +11,11 @@ resource_group_name = "tubectl-prod-rg"
 name_prefix         = "tubectl"
 environment         = "prod"
 location            = "eastus"
-sql_location = "centralus"
+
+# Azure SQL is restricted in some regions (for example eastus for some
+# subscriptions). Set this to an allowed region to keep SQL there while the
+# rest of the stack stays in `location`.
+# sql_location = "centralus"
 
 sql_admin_login     = "you@example.com"
 sql_admin_object_id = "00000000-0000-0000-0000-000000000000"

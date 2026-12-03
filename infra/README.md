@@ -31,9 +31,19 @@ GitHub Actions ──OIDC──▶ Azure
 
 The region defaults to `eastus`. For this stack, regional price differences are
 negligible and the free grants are region-independent. Pick the region closest
-to you if latency to your local tooling matters more than a few cents; note
-that Azure SQL locks the free-tier region for the subscription after the first
-free database, and it cannot be changed later.
+to you if latency to your local tooling matters more than a few cents.
+
+Azure SQL is not available in every region for every subscription type. Some
+subscriptions get `ProvisioningDisabled` in `eastus`. Use `sql_location` to put
+SQL in an allowed region while the rest of the stack stays in `location`:
+
+```hcl
+location     = "eastus"
+sql_location = "centralus"
+```
+
+The free-tier SQL region is locked for the subscription after the first free
+database, and it cannot be changed later.
 
 ## Layout
 
@@ -116,6 +126,17 @@ az ad signed-in-user show --query id -o tsv
 
 The SQL server is configured with **Entra-only authentication**. No SQL
 password exists anywhere.
+
+If Azure SQL is restricted in your `location`, set `sql_location` in
+`terraform.tfvars` to an allowed region:
+
+```hcl
+location     = "eastus"
+sql_location = "centralus"
+```
+
+`sql_location` only affects the SQL server and database. Key Vault, Blob
+Storage, and Container Apps stay in `location`.
 
 ## 3. Create the database user for the worker
 
@@ -292,6 +313,7 @@ and variables → Actions → Variables):
 | `TF_SQL_ADMIN_LOGIN` | Entra admin display name used in `terraform.tfvars` |
 | `TF_SQL_ADMIN_OBJECT_ID` | Entra admin object ID used in `terraform.tfvars` |
 | `TF_LOCATION` | Optional; defaults to `eastus` |
+| `TF_SQL_LOCATION` | Optional; SQL region when `TF_LOCATION` is restricted (for example `centralus`) |
 | `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:bootstrap` |
 | `TF_NAME_PREFIX` | Optional; defaults to `tubectl` |
 | `TF_ENVIRONMENT` | Optional; defaults to `prod` |
@@ -346,8 +368,12 @@ only for pull requests, with no Azure credentials.
   trusted actions; fork PRs run only the validation job.
 - Do not add a `pull_request` federated credential without a separate read-only
   identity; fork PRs can otherwise inherit deploy permissions.
-- SQL uses Entra-only authentication. Shared key access is disabled on both
-  storage accounts.
+- SQL uses Entra-only authentication. The Terraform state account has shared
+  key access disabled. The artifacts account has shared key access enabled
+  because the `azurerm` provider waits for the Blob service with the account key
+  during creation; the worker still authenticates with its managed identity and
+  never uses that key. Replace the account with an AzAPI-managed resource if you
+  need keys disabled.
 - The SQL firewall allows Azure-internal traffic via the special `0.0.0.0`
   rule. Move to a private endpoint before exposing this beyond a prototype.
 - Key Vault has purge protection enabled. Deleting the vault leaves it
@@ -376,6 +402,9 @@ credentials.
 | Symptom | Likely cause |
 |---|---|
 | `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
+| SQL apply fails with `ProvisioningDisabled` | Azure SQL is restricted in `location`. Set `sql_location` to an allowed region such as `centralus` or `brazilsouth` |
+| Storage apply fails with `KeyBasedAuthenticationNotPermitted` | `shared_access_key_enabled = false` makes the provider's create-time Blob wait fail. Enable shared key access (the worker still uses Entra) or create the account with AzAPI |
+| Storage account is tainted after a failed apply | `terraform untaint azurerm_storage_account.artifacts` after enabling shared key access, or remove the empty account and re-apply |
 | OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |
 | Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
 | Job fails pulling the image | The GHCR package is private or the tag does not exist |

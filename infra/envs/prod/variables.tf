@@ -26,7 +26,7 @@ variable "environment" {
 }
 
 variable "location" {
-  description = "Azure region. East US is typically among the cheapest regions with full service availability."
+  description = "Azure region for all resources except SQL. East US is typically among the cheapest regions."
   type        = string
   default     = "eastus"
 }

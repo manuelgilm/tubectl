@@ -31,7 +31,7 @@ resource "azurerm_storage_account" "artifacts" {
   }
 }
 
-# ARM control plane, so it works with shared key access disabled.
+# ARM control plane, so it does not depend on the account key.
 resource "azapi_resource" "artifacts_container" {
   type      = "Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01"
   name      = "artifacts"
