@@ -11,6 +11,7 @@ resource_group_name = "tubectl-prod-rg"
 name_prefix         = "tubectl"
 environment         = "prod"
 location            = "eastus"
+sql_location = "centralus"
 
 sql_admin_login     = "you@example.com"
 sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
