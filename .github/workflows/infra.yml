@@ -64,6 +64,7 @@ env:
   TF_VAR_worker_image: ${{ inputs.worker_image || vars.WORKER_IMAGE || 'ghcr.io/manuelgilm/tubectl-worker:bootstrap' }}
   TF_VAR_location: ${{ vars.TF_LOCATION || 'eastus' }}
   TF_VAR_sql_location: ${{ vars.TF_SQL_LOCATION }}
+  TF_VAR_sql_server_name: ${{ vars.TF_SQL_SERVER_NAME }}
   TF_VAR_name_prefix: ${{ vars.TF_NAME_PREFIX || 'tubectl' }}
   TF_VAR_environment: ${{ vars.TF_ENVIRONMENT || 'prod' }}
   TF_VAR_sql_database_name: ${{ vars.TF_SQL_DATABASE_NAME || 'tubectl' }}

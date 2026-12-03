@@ -17,6 +17,10 @@ location            = "eastus"
 # rest of the stack stays in `location`.
 # sql_location = "centralus"
 
+# Optional: override the generated SQL server name. Useful when a previous
+# failed server name is still reserved in another region.
+# sql_server_name = "tubectl-prod-sql-br1"
+
 sql_admin_login     = "you@example.com"
 sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
 

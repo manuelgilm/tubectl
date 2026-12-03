@@ -17,7 +17,7 @@ locals {
   # character rules, so they use the short prefix without the environment.
   key_vault_name       = "${var.name_prefix}-kv-${random_string.suffix.result}"
   storage_account_name = "${var.name_prefix}blob${random_string.suffix.result}"
-  sql_server_name      = "${local.name_prefix}-sql-${random_string.suffix.result}"
+  sql_server_name      = var.sql_server_name != "" ? var.sql_server_name : "${local.name_prefix}-sql-${random_string.suffix.result}"
 
   tags = {
     project     = "tubectl"

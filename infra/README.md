@@ -138,6 +138,16 @@ sql_location = "centralus"
 `sql_location` only affects the SQL server and database. Key Vault, Blob
 Storage, and Container Apps stay in `location`.
 
+If a previous failed apply left the generated SQL server name reserved in
+another region, set `sql_server_name` to a new globally unique name:
+
+```hcl
+sql_server_name = "tubectl-prod-sql-br1"
+```
+
+The name must be 3–63 lowercase letters, numbers, or hyphens, and must start
+and end with a letter or number.
+
 ## 3. Create the database user for the worker
 
 The worker connects with its user-assigned managed identity. Grant it access
@@ -314,6 +324,7 @@ and variables → Actions → Variables):
 | `TF_SQL_ADMIN_OBJECT_ID` | Entra admin object ID used in `terraform.tfvars` |
 | `TF_LOCATION` | Optional; defaults to `eastus` |
 | `TF_SQL_LOCATION` | Optional; SQL region when `TF_LOCATION` is restricted (for example `centralus`) |
+| `TF_SQL_SERVER_NAME` | Optional; explicit globally unique SQL server name when a previous name is stuck |
 | `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:bootstrap` |
 | `TF_NAME_PREFIX` | Optional; defaults to `tubectl` |
 | `TF_ENVIRONMENT` | Optional; defaults to `prod` |
@@ -403,6 +414,7 @@ credentials.
 |---|---|
 | `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
 | SQL apply fails with `ProvisioningDisabled` | Azure SQL is restricted in `location`. Set `sql_location` to an allowed region such as `centralus` or `brazilsouth` |
+| SQL apply fails with `InvalidResourceLocation` | A failed server with the same name exists in another region. Set `sql_server_name` to a new globally unique name, or delete the old server |
 | Storage apply fails with `KeyBasedAuthenticationNotPermitted` | `shared_access_key_enabled = false` makes the provider's create-time Blob wait fail. Enable shared key access (the worker still uses Entra) or create the account with AzAPI |
 | Storage account is tainted after a failed apply | `terraform untaint azurerm_storage_account.artifacts` after enabling shared key access, or remove the empty account and re-apply |
 | OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |

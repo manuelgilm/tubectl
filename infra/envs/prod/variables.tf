@@ -52,6 +52,17 @@ variable "sql_location" {
   default     = ""
 }
 
+variable "sql_server_name" {
+  description = "Optional explicit SQL server name. Must be globally unique. Defaults to <name_prefix>-sql-<suffix>. Use this when a previous failed server name is stuck in another region."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.sql_server_name == "" || can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.sql_server_name))
+    error_message = "sql_server_name must be 3-63 lowercase letters, numbers, or hyphens, and must start and end with a letter or number."
+  }
+}
+
 variable "sql_database_name" {
   description = "Database name."
   type        = string
