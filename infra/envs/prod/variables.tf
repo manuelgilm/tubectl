@@ -46,6 +46,12 @@ variable "sql_admin_object_id" {
   }
 }
 
+variable "sql_location" {
+  description = "Region for the SQL server. Falls back to var.location when empty. Azure SQL provisioning is restricted in some regions."
+  type        = string
+  default     = ""
+}
+
 variable "sql_database_name" {
   description = "Database name."
   type        = string
