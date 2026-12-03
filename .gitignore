@@ -1,7 +1,22 @@
 bin/
 tubectl
 
+# Local secrets — never commit these
+.env
+.env.*
 .env.sh
+set_env.sh
+meta.txt
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+backend.hcl
 
 # IDE
 .vscode/
