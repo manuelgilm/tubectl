@@ -1,0 +1,197 @@
+name: Infrastructure
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply after a successful plan"
+        type: boolean
+        default: false
+      worker_image:
+        description: "Worker image to deploy (defaults to the WORKER_IMAGE repository variable)"
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      worker_image:
+        description: "Worker image to deploy"
+        type: string
+        required: false
+
+# Read-only by default. Only the plan and apply jobs request an OIDC token.
+permissions:
+  contents: read
+
+# Never run two infrastructure changes at once, and never cancel an apply.
+concurrency:
+  group: infra-prod
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+  # The azurerm provider and backend detect GitHub's OIDC environment
+  # variables automatically; no azure/login step is needed.
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+  TF_STATE_RESOURCE_GROUP: ${{ vars.TF_STATE_RESOURCE_GROUP }}
+  TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+
+  # Terraform reads TF_VAR_* automatically, so plan and apply stay in sync.
+  TF_VAR_resource_group_name: ${{ vars.TF_APP_RESOURCE_GROUP }}
+  TF_VAR_sql_admin_login: ${{ vars.TF_SQL_ADMIN_LOGIN }}
+  TF_VAR_sql_admin_object_id: ${{ vars.TF_SQL_ADMIN_OBJECT_ID }}
+  TF_VAR_worker_image: ${{ inputs.worker_image || vars.WORKER_IMAGE || 'ghcr.io/manuelgilm/tubectl-worker:bootstrap' }}
+  TF_VAR_location: ${{ vars.TF_LOCATION || 'eastus' }}
+  TF_VAR_name_prefix: ${{ vars.TF_NAME_PREFIX || 'tubectl' }}
+  TF_VAR_environment: ${{ vars.TF_ENVIRONMENT || 'prod' }}
+  TF_VAR_sql_database_name: ${{ vars.TF_SQL_DATABASE_NAME || 'tubectl' }}
+  TF_VAR_mlflow_server_url: ${{ vars.MLFLOW_SERVER_URL || 'https://sandbox-mlflow.gilmanuel.com' }}
+  TF_VAR_mlflow_experiment_id: ${{ vars.MLFLOW_EXPERIMENT_ID || '0' }}
+
+jobs:
+  validate:
+    name: Format and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: "1.15.2"
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate bootstrap
+        run: |
+          terraform -chdir=infra/bootstrap init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra/bootstrap validate
+
+      - name: Validate prod
+        run: |
+          terraform -chdir=infra/envs/prod init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra/envs/prod validate
+
+  plan:
+    name: Plan
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: "1.15.2"
+          terraform_wrapper: false
+
+      - name: Require configuration
+        shell: bash
+        run: |
+          for name in \
+            TF_STATE_RESOURCE_GROUP \
+            TF_STATE_STORAGE_ACCOUNT \
+            TF_VAR_resource_group_name \
+            TF_VAR_sql_admin_login \
+            TF_VAR_sql_admin_object_id; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not configured as a repository variable"
+              exit 1
+            fi
+          done
+
+      - name: Terraform init
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="resource_group_name=${TF_STATE_RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}"
+
+      - name: Terraform plan
+        working-directory: infra/envs/prod
+        run: terraform plan -input=false -lock-timeout=5m -no-color
+
+  apply:
+    name: Apply
+    needs: plan
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_call' || (github.event_name == 'workflow_dispatch' && inputs.apply == true))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: "1.15.2"
+          terraform_wrapper: false
+
+      - name: Require configuration
+        shell: bash
+        run: |
+          for name in \
+            TF_STATE_RESOURCE_GROUP \
+            TF_STATE_STORAGE_ACCOUNT \
+            TF_VAR_resource_group_name \
+            TF_VAR_sql_admin_login \
+            TF_VAR_sql_admin_object_id; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not configured as a repository variable"
+              exit 1
+            fi
+          done
+
+      - name: Terraform init
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="resource_group_name=${TF_STATE_RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}"
+
+      - name: Terraform plan
+        working-directory: infra/envs/prod
+        run: terraform plan -input=false -lock-timeout=5m -no-color -out=tfplan
+
+      - name: Terraform apply
+        working-directory: infra/envs/prod
+        run: terraform apply -input=false -lock-timeout=5m -auto-approve tfplan
+
+      - name: Outputs
+        working-directory: infra/envs/prod
+        run: terraform output -no-color
