@@ -12,20 +12,6 @@ locals {
   state_storage_name        = "${var.name_prefix}tfstate${random_string.suffix.result}"
 }
 
-# Fresh subscriptions may not have these registered yet. Registration is
-# idempotent and only needs to happen once per subscription.
-resource "azurerm_resource_provider_registration" "required" {
-  for_each = toset([
-    "Microsoft.App",
-    "Microsoft.KeyVault",
-    "Microsoft.ManagedIdentity",
-    "Microsoft.OperationalInsights",
-    "Microsoft.Sql",
-    "Microsoft.Storage",
-  ])
-
-  name = each.value
-}
 
 # -----------------------------------------------------------------------------
 # Terraform state
@@ -67,7 +53,6 @@ resource "azurerm_storage_account" "state" {
     prevent_destroy = true
   }
 
-  depends_on = [azurerm_resource_provider_registration.required]
 }
 
 # Created through the ARM control plane so the state account can keep shared
