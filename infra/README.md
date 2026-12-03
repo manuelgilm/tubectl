@@ -1,0 +1,298 @@
+# Infrastructure
+
+Terraform for the hosted `tubectl` worker. Everything here is designed to fit
+inside Azure's free allowances for a single-user deployment.
+
+```text
+GitHub Actions ──OIDC──▶ Azure
+                          ├── Resource group
+                          ├── Azure SQL (free tier, Entra-only auth)
+                          │     comments, replies, cursors, job state
+                          ├── Blob Storage
+                          │     transcripts, raw payloads, prompt snapshots
+                          ├── Key Vault
+                          │     YouTube + MLflow + OpenAI credentials
+                          └── Container Apps Job
+                                runs the Go worker every 30 minutes
+```
+
+## What gets created
+
+| Resource | Purpose | Free-tier note |
+|---|---|---|
+| Storage account + `tfstate` container | Terraform state | Pennies per month |
+| Entra app + GitHub OIDC federation | Keyless CI deploys | Free |
+| Application resource group | Holds the app resources | Free |
+| Azure SQL server + database | Messages and reply state | 100k vCore-s, 32 GB/month |
+| Key Vault | Runtime secrets | Pennies per 10k operations |
+| Storage account + `artifacts` container | Transcripts and payloads | Pennies per GB |
+| Log Analytics workspace | Job logs | Low volume |
+| Container Apps environment + job | Scheduled worker | Within the 180k vCPU-s grant |
+
+The region defaults to `eastus`. For this stack, regional price differences are
+negligible and the free grants are region-independent. Pick the region closest
+to you if latency to your local tooling matters more than a few cents; note
+that Azure SQL locks the free-tier region for the subscription after the first
+free database, and it cannot be changed later.
+
+## Layout
+
+```text
+infra/
+├── bootstrap/          # run once: state storage + GitHub identity
+└── envs/prod/          # SQL, Key Vault, Blob, Container Apps Job
+```
+
+Bootstrap keeps local state. It exists because the remote backend must exist
+before `terraform init` can use it.
+
+## Prerequisites
+
+- Terraform >= 1.9
+- Azure CLI, logged in with permission to create resource groups and role
+  assignments (`Owner` or `User Access Administrator` at subscription scope),
+  and allowed to create Entra applications (or holding `Application
+  Administrator`)
+- `sqlcmd` (go-sqlcmd) for the one-time database user creation
+- A container image published to a registry the job can pull anonymously, for
+  example a public GHCR package
+
+Select the subscription Terraform should use:
+
+```bash
+az login
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+```
+
+## 1. Bootstrap
+
+```bash
+cd infra/bootstrap
+cp terraform.tfvars.example terraform.tfvars   # optional; defaults are fine
+terraform init
+terraform apply
+```
+
+Record the outputs:
+
+```bash
+terraform output
+```
+
+You need `state_resource_group_name`, `state_storage_account_name`,
+`app_resource_group_name`, `client_id`, `tenant_id`, and `subscription_id`.
+
+This creates:
+
+- The state storage account with shared-key access disabled and 30-day blob
+  versioning/retention.
+- The application resource group.
+- An Entra application with federated credentials for `refs/heads/main` and the
+  `prod` GitHub Environment. No client secret exists.
+- `Contributor` and `User Access Administrator` on the application resource
+  group, scoped to that group rather than the subscription.
+- Blob data access to the state account for both the deploy identity and the
+  operator who ran bootstrap.
+- Registration of the Azure resource providers this stack needs.
+
+## 2. Configure and apply production
+
+```bash
+cd infra/envs/prod
+cp backend.hcl.example backend.hcl
+# fill in resource_group_name and storage_account_name from bootstrap
+cp terraform.tfvars.example terraform.tfvars
+# fill in resource_group_name, sql_admin_login, sql_admin_object_id, worker_image
+terraform init -backend-config=backend.hcl
+terraform plan
+terraform apply
+```
+
+`sql_admin_object_id` is your own Entra object ID (or an admin group):
+
+```bash
+az ad signed-in-user show --query id -o tsv
+```
+
+The SQL server is configured with **Entra-only authentication**. No SQL
+password exists anywhere.
+
+## 3. Create the database user for the worker
+
+The worker connects with its user-assigned managed identity. Grant it access
+once, as the Entra admin.
+
+The SQL firewall only admits Azure-internal traffic by default. If you run
+`sqlcmd` from your laptop, add your current IP temporarily:
+
+```bash
+MY_IP=$(curl -s https://api.ipify.org)
+az sql server firewall-rule create \
+  --resource-group "$(terraform output -raw resource_group_name)" \
+  --server "$(terraform output -raw sql_server_name)" \
+  --name operator-temp \
+  --start-ip-address "$MY_IP" --end-ip-address "$MY_IP"
+```
+
+Alternatively run the statement from Azure Cloud Shell, which is covered by the
+Azure-services firewall rule. Remove the temporary rule when finished.
+
+```bash
+SQL_SERVER=$(terraform output -raw sql_server_fqdn)
+DB=$(terraform output -raw sql_database_name)
+IDENTITY=$(terraform output -raw worker_identity_name)
+
+sqlcmd -S "$SQL_SERVER" -d "$DB" --authentication-method ActiveDirectoryAzCli -Q "
+CREATE USER [$IDENTITY] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [$IDENTITY];
+ALTER ROLE db_datawriter ADD MEMBER [$IDENTITY];
+ALTER ROLE db_ddladmin   ADD MEMBER [$IDENTITY];
+"
+```
+
+`db_ddladmin` is included because the worker runs schema migrations at startup
+for now. Once migrations move to a separate job, remove it and keep only
+`db_datareader`/`db_datawriter` for the worker.
+
+If the command fails with a token error, sign in again with `az login` and
+retry. Role assignments and the Entra user can take a few minutes to propagate.
+
+The database is created empty. The worker owns the schema through its
+migrations; there is intentionally no duplicated `schema.sql` here to drift
+from the Go migration code.
+
+Migrations are expected to run from the worker at startup under a database
+lease. If you later split migrations into their own job, the same identity is
+sufficient.
+
+## 4. Set secrets
+
+Terraform creates the vault but never the values. Set them once:
+
+```bash
+KV=$(terraform output -raw key_vault_name)
+
+az keyvault secret set --vault-name "$KV" --name youtube-client-id         --value "..."
+az keyvault secret set --vault-name "$KV" --name youtube-client-secret     --value "..."
+az keyvault secret set --vault-name "$KV" --name youtube-refresh-token     --value "..."
+az keyvault secret set --vault-name "$KV" --name youtube-owner-refresh-token --value "..."
+az keyvault secret set --vault-name "$KV" --name mlflow-username           --value "..."
+az keyvault secret set --vault-name "$KV" --name mlflow-password           --value "..."
+az keyvault secret set --vault-name "$KV" --name openai-api-key            --value "..."
+```
+
+The worker reads these by name using its managed identity. If CI applies
+Terraform and you apply from your laptop, set `operator_object_id` to your own
+object ID so you have `Key Vault Secrets Officer` on the vault.
+
+Refresh tokens can rotate. The worker has write access to the vault so it can
+persist a rotated token. If you prefer read-only access, remove the write role
+and accept that a rotated token must be updated manually.
+
+## 5. Deploy a worker image
+
+The job references `var.worker_image`. Build and push, then apply. This
+assumes a `Dockerfile` at the repository root; that file arrives with the worker
+implementation, not with this infrastructure change.
+
+```bash
+docker build -t ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD) .
+docker push ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD)
+
+terraform apply -var "worker_image=ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD)"
+```
+
+The placeholder `:bootstrap` tag lets the infrastructure apply before the first
+image exists. Executions will fail until a real image is pushed.
+
+To run the job immediately instead of waiting for the schedule:
+
+```bash
+az containerapp job start \
+  --name "$(terraform output -raw worker_job_name)" \
+  --resource-group "$(terraform output -raw resource_group_name)"
+```
+
+## 6. GitHub Actions configuration
+
+The bootstrap stack creates the OIDC identity. To let a workflow use it, add
+these **repository variables** (not secrets; OIDC issues a short-lived token at
+runtime):
+
+| Variable | Source |
+|---|---|
+| `AZURE_CLIENT_ID` | `terraform output -raw client_id` in `infra/bootstrap` |
+| `AZURE_TENANT_ID` | `terraform output -raw tenant_id` |
+| `AZURE_SUBSCRIPTION_ID` | `terraform output -raw subscription_id` |
+
+Create a GitHub Environment named `prod` and require reviewers if you want a
+manual gate before `terraform apply`. The federated credential for
+`environment:prod` only works from that environment.
+
+A workflow is not included in this change yet. It should:
+
+1. Authenticate with `azure/login` using OIDC.
+2. Run `terraform fmt -check`, `terraform validate`, and `terraform plan`.
+3. Apply only from `main`, behind the `prod` environment.
+4. Pass the image SHA as `-var worker_image=...`.
+
+Do not add a `pull_request` federated credential: fork PRs share that subject
+and would inherit deploy permissions.
+
+## Cost and free-tier behavior
+
+- **Azure SQL free tier** pauses after 15 minutes idle, so each 30-minute run
+  pays a short resume cost. It also pauses when the monthly 100k vCore-second
+  allowance is exhausted; with `AutoPause`, the database is unavailable until
+  the next calendar month. Add an alert on the `Free amount remaining` metric.
+- The free tier has no SLA and cannot be enabled on an existing database.
+- **Container Apps Job**: 0.25 vCPU and 0.5 GiB for roughly 2–5 minutes per run,
+  48 times a day, stays well inside the monthly free grant.
+- **Blob**: a few megabytes per video. The `raw/` prefix expires after 90 days.
+- **Key Vault**: billed per operation; this workload is negligible.
+
+## Security notes
+
+- This repository is public. No secret values, state files, or plans belong in
+  git. `.gitignore` covers `*.tfstate`, `*.tfplan`, `*.tfvars`, `backend.hcl`,
+  `.env*`, `set_env.sh`, and `meta.txt`.
+- OIDC federation is scoped to `refs/heads/main` and the `prod` environment.
+  Fork pull requests do not receive Azure credentials.
+- Do not add a `pull_request` federated credential without a separate read-only
+  identity; fork PRs can otherwise inherit deploy permissions.
+- SQL uses Entra-only authentication. Shared key access is disabled on both
+  storage accounts.
+- The SQL firewall allows Azure-internal traffic via the special `0.0.0.0`
+  rule. Move to a private endpoint before exposing this beyond a prototype.
+- Key Vault has purge protection enabled. Deleting the vault leaves it
+  recoverable for the soft-delete window.
+
+## Teardown
+
+`prevent_destroy` is set on the state account, SQL server, database, Key Vault,
+and storage account. Removing them requires editing those lifecycles or
+removing them from state first. For example, from `infra/envs/prod`:
+
+```bash
+terraform state rm azapi_resource.database
+terraform state rm azurerm_mssql_server.this
+terraform state rm azurerm_key_vault.this
+terraform state rm azurerm_storage_account.artifacts
+```
+
+That removes the resources from Terraform's inventory but leaves them in
+Azure; delete them manually in the portal or with the CLI. This is deliberate:
+a stray `terraform destroy` should not erase your message history or
+credentials.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
+| Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
+| Job fails pulling the image | The GHCR package is private or the tag does not exist |
+| SQL login fails for the worker | `CREATE USER` was not run, or the identity has no database role |
+| `CREATE USER ... FROM EXTERNAL PROVIDER` fails | The connected identity is not the Entra admin for the server |
+| Key Vault 403 | Role assignment has not propagated, or the worker uses the wrong `AZURE_CLIENT_ID` |
+| Database unavailable at month end | Free vCore allowance exhausted with `AutoPause` behavior |

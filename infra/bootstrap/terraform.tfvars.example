@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars and adjust. This file is ignored by git.
+#
+# The defaults work for the public tubectl repository:
+#   github_repository = "manuelgilm/tubectl"
+#   location          = "eastus"
+
+github_repository = "manuelgilm/tubectl"
+name_prefix       = "tubectl"
+environment       = "prod"
+location          = "eastus"
