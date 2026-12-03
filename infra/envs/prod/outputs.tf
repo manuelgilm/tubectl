@@ -28,18 +28,6 @@ output "key_vault_uri" {
   value = azurerm_key_vault.this.vault_uri
 }
 
-output "storage_account_name" {
-  value = azurerm_storage_account.artifacts.name
-}
-
-output "blob_endpoint" {
-  value = azurerm_storage_account.artifacts.primary_blob_endpoint
-}
-
-output "blob_container" {
-  value = azapi_resource.artifacts_container.name
-}
-
 output "worker_job_name" {
   value = azurerm_container_app_job.worker.name
 }

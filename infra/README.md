@@ -7,9 +7,7 @@ inside Azure's free allowances for a single-user deployment.
 GitHub Actions ──OIDC──▶ Azure
                           ├── Resource group
                           ├── Azure SQL (free tier, Entra-only auth)
-                          │     comments, replies, cursors, job state
-                          ├── Blob Storage
-                          │     transcripts, raw payloads, prompt snapshots
+                          │     comments, replies, cursors, transcripts, job state
                           ├── Key Vault
                           │     YouTube + MLflow + OpenAI credentials
                           └── Container Apps Job
@@ -23,9 +21,8 @@ GitHub Actions ──OIDC──▶ Azure
 | Storage account + `tfstate` container | Terraform state | Pennies per month |
 | Entra app + GitHub OIDC federation | Keyless CI deploys | Free |
 | Application resource group | Holds the app resources | Free |
-| Azure SQL server + database | Messages and reply state | 100k vCore-s, 32 GB/month |
+| Azure SQL server + database | Messages, replies, transcripts, state | 100k vCore-s, 32 GB/month |
 | Key Vault | Runtime secrets | Pennies per 10k operations |
-| Storage account + `artifacts` container | Transcripts and payloads | Pennies per GB |
 | Log Analytics workspace | Job logs | Low volume |
 | Container Apps environment + job | Scheduled worker | Within the 180k vCPU-s grant |
 
@@ -50,7 +47,7 @@ database, and it cannot be changed later.
 ```text
 infra/
 ├── bootstrap/          # run once: state storage + GitHub identity
-└── envs/prod/          # SQL, Key Vault, Blob, Container Apps Job
+└── envs/prod/          # SQL, Key Vault, Container Apps Job
 ```
 
 Bootstrap keeps local state. It exists because the remote backend must exist
@@ -135,8 +132,8 @@ location     = "eastus"
 sql_location = "centralus"
 ```
 
-`sql_location` only affects the SQL server and database. Key Vault, Blob
-Storage, and Container Apps stay in `location`.
+`sql_location` only affects the SQL server and database. Key Vault and
+Container Apps stay in `location`.
 
 If a previous failed apply left the generated SQL server name reserved in
 another region, set `sql_server_name` to a new globally unique name:
@@ -366,8 +363,11 @@ only for pull requests, with no Azure credentials.
 - The free tier has no SLA and cannot be enabled on an existing database.
 - **Container Apps Job**: 0.25 vCPU and 0.5 GiB for roughly 2–5 minutes per run,
   48 times a day, stays well inside the monthly free grant.
-- **Blob**: a few megabytes per video. The `raw/` prefix expires after 90 days.
 - **Key Vault**: billed per operation; this workload is negligible.
+
+There is intentionally no application storage account in v1. Transcripts are
+small text and live in Azure SQL; raw API payloads are not retained. The only
+storage account is the Terraform state account created by bootstrap.
 
 ## Security notes
 
@@ -382,11 +382,8 @@ only for pull requests, with no Azure credentials.
 - Do not add a `pull_request` federated credential without a separate read-only
   identity; fork PRs can otherwise inherit deploy permissions.
 - SQL uses Entra-only authentication. The Terraform state account has shared
-  key access disabled. The artifacts account has shared key access enabled
-  because the `azurerm` provider waits for the Blob service with the account key
-  during creation; the worker still authenticates with its managed identity and
-  never uses that key. Replace the account with an AzAPI-managed resource if you
-  need keys disabled.
+  key access disabled and the backend uses Entra ID. There is no application
+  storage account in v1.
 - The SQL firewall allows Azure-internal traffic via the special `0.0.0.0`
   rule. Move to a private endpoint before exposing this beyond a prototype.
 - Key Vault has purge protection enabled. Deleting the vault leaves it
@@ -394,15 +391,14 @@ only for pull requests, with no Azure credentials.
 
 ## Teardown
 
-`prevent_destroy` is set on the state account, SQL server, database, Key Vault,
-and storage account. Removing them requires editing those lifecycles or
-removing them from state first. For example, from `infra/envs/prod`:
+`prevent_destroy` is set on the state account, SQL server, database, and Key
+Vault. Removing them requires editing those lifecycles or removing them from
+state first. For example, from `infra/envs/prod`:
 
 ```bash
 terraform state rm azapi_resource.database
 terraform state rm azurerm_mssql_server.this
 terraform state rm azurerm_key_vault.this
-terraform state rm azurerm_storage_account.artifacts
 ```
 
 That removes the resources from Terraform's inventory but leaves them in
@@ -417,8 +413,6 @@ credentials.
 | `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
 | SQL apply fails with `ProvisioningDisabled` | Azure SQL is restricted in `location`. Set `sql_location` to an allowed region such as `centralus` or `brazilsouth` |
 | SQL apply fails with `InvalidResourceLocation` | A failed server with the same name exists in another region. Set `sql_server_name` to a new globally unique name, or delete the old server |
-| Storage apply fails with `KeyBasedAuthenticationNotPermitted` | `shared_access_key_enabled = false` makes the provider's create-time Blob wait fail. Enable shared key access (the worker still uses Entra) or create the account with AzAPI |
-| Storage account is tainted after a failed apply | `terraform untaint azurerm_storage_account.artifacts` after enabling shared key access, or remove the empty account and re-apply |
 | OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |
 | Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
 | Job fails pulling the image | The GHCR package is private or the tag does not exist |

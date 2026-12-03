@@ -70,14 +70,6 @@ resource "azurerm_container_app_job" "worker" {
         value = var.sql_database_name
       }
       env {
-        name  = "BLOB_ACCOUNT_URL"
-        value = azurerm_storage_account.artifacts.primary_blob_endpoint
-      }
-      env {
-        name  = "BLOB_CONTAINER"
-        value = azapi_resource.artifacts_container.name
-      }
-      env {
         name  = "MLFLOW_SERVER_URL"
         value = var.mlflow_server_url
       }
