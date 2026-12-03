@@ -26,6 +26,13 @@ on:
         description: "Worker image to deploy"
         type: string
         required: false
+    secrets:
+      AZURE_CLIENT_ID:
+        required: true
+      AZURE_TENANT_ID:
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        required: true
 
 # Read-only by default. Only the plan and apply jobs request an OIDC token.
 permissions:
@@ -43,9 +50,9 @@ env:
   # The azurerm provider and backend detect GitHub's OIDC environment
   # variables automatically; no azure/login step is needed.
   ARM_USE_OIDC: "true"
-  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
   TF_STATE_RESOURCE_GROUP: ${{ vars.TF_STATE_RESOURCE_GROUP }}
   TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
@@ -117,13 +124,16 @@ jobs:
         shell: bash
         run: |
           for name in \
+            ARM_CLIENT_ID \
+            ARM_TENANT_ID \
+            ARM_SUBSCRIPTION_ID \
             TF_STATE_RESOURCE_GROUP \
             TF_STATE_STORAGE_ACCOUNT \
             TF_VAR_resource_group_name \
             TF_VAR_sql_admin_login \
             TF_VAR_sql_admin_object_id; do
             if [ -z "${!name}" ]; then
-              echo "::error::$name is not configured as a repository variable"
+              echo "::error::$name is not configured (repository variable or secret)"
               exit 1
             fi
           done
@@ -166,13 +176,16 @@ jobs:
         shell: bash
         run: |
           for name in \
+            ARM_CLIENT_ID \
+            ARM_TENANT_ID \
+            ARM_SUBSCRIPTION_ID \
             TF_STATE_RESOURCE_GROUP \
             TF_STATE_STORAGE_ACCOUNT \
             TF_VAR_resource_group_name \
             TF_VAR_sql_admin_login \
             TF_VAR_sql_admin_object_id; do
             if [ -z "${!name}" ]; then
-              echo "::error::$name is not configured as a repository variable"
+              echo "::error::$name is not configured (repository variable or secret)"
               exit 1
             fi
           done
