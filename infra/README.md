@@ -266,8 +266,10 @@ Or apply locally from `infra/envs/prod`:
 terraform apply -var "worker_image=ghcr.io/<owner>/tubectl-worker:sha-<full-sha>"
 ```
 
-The `:bootstrap` default lets the first `terraform apply` succeed before an
-image exists; executions fail until a real image is configured.
+The job validates the image when it is created, so the tag must already exist
+and be publicly pullable. The workflow default is `:latest`; use a
+`sha-<full-sha>` tag for reproducible deployments. If the tag does not exist,
+the apply fails with `MANIFEST_UNKNOWN`.
 
 To run the job immediately instead of waiting for the schedule:
 
@@ -325,7 +327,7 @@ and variables → Actions → Variables):
 | `TF_LOCATION` | Optional; defaults to `eastus` |
 | `TF_SQL_LOCATION` | Optional; SQL region when `TF_LOCATION` is restricted (for example `centralus`) |
 | `TF_SQL_SERVER_NAME` | Optional; explicit globally unique SQL server name when a previous name is stuck |
-| `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:bootstrap` |
+| `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:latest` |
 | `TF_NAME_PREFIX` | Optional; defaults to `tubectl` |
 | `TF_ENVIRONMENT` | Optional; defaults to `prod` |
 | `TF_SQL_DATABASE_NAME` | Optional; defaults to `tubectl` |
