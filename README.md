@@ -187,6 +187,18 @@ vars:
 
 Use with `--prompt-file path/to/prompt.yaml`.
 
+### `tubectl worker`
+
+Placeholder entrypoint used by the scheduled Container Apps Job:
+
+```bash
+tubectl worker
+```
+
+It prints a single line and exits successfully. It exists to validate the
+container image and the job schedule; the polling loop will replace it. See
+`infra/README.md` for the image and deployment flow.
+
 ### `tubectl prompt`
 
 Query prompts from the MLflow prompt registry.

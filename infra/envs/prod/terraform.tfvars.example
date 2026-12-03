@@ -1,0 +1,27 @@
+# Copy to terraform.tfvars and adjust. This file is git-ignored.
+#
+# resource_group_name comes from the bootstrap stack:
+#   terraform -chdir=../../bootstrap output -raw app_resource_group_name
+#
+# sql_admin_object_id is the Entra object ID of the user or group that will
+# administer the SQL server (the same identity you use to run the CREATE USER
+# statement after apply).
+
+resource_group_name = "tubectl-prod-rg"
+name_prefix         = "tubectl"
+environment         = "prod"
+location            = "eastus"
+
+sql_admin_login     = "you@example.com"
+sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
+
+# Pin by digest or commit SHA in real deployments; "bootstrap" is a placeholder
+# that lets the infrastructure apply before the first image exists.
+worker_image = "ghcr.io/manuelgilm/tubectl-worker:bootstrap"
+
+mlflow_server_url    = "https://sandbox-mlflow.gilmanuel.com"
+mlflow_experiment_id = "0"
+
+# Optional: your own Entra object ID, so you can set Key Vault secrets locally
+# when CI is the identity that applies Terraform.
+# operator_object_id = "00000000-0000-0000-0000-000000000000"

@@ -1,0 +1,22 @@
+# Build context hygiene. Keep source and module files; exclude everything else.
+.git
+.github
+.vscode
+.idea
+.venv
+archive
+bin
+infra
+transcripts
+tubectl
+
+# Never send local secrets into the build context.
+.env
+.env.*
+set_env.sh
+meta.txt
+
+*.md
+*.tfstate
+*.tfstate.*
+*.tfplan

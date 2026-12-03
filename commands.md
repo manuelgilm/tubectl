@@ -9,6 +9,7 @@
 | `tubectl comment` | Operations with comments |
 | `tubectl ai` | Interact with LLMs (OpenAI) |
 | `tubectl bot` | YouTube automations powered by AI |
+| `tubectl worker` | Placeholder scheduled worker entrypoint |
 | `tubectl trace` | Inspect traces recorded on the MLflow server |
 
 ## auth
@@ -68,6 +69,14 @@ Generate an AI reply to a comment using the video transcript as context, then op
 - `--only-print`: generate the reply but do not post
 - `--prompt-file`: use a custom YAML prompt template instead of the default
 - `--prompt-name`: fetch a prompt from the MLflow registry by name (takes precedence over `--prompt-file`)
+
+## worker
+
+`tubectl worker`
+
+Placeholder entrypoint used by the scheduled Container Apps Job. It prints one
+line and exits successfully so the schedule can be validated before the polling
+loop is implemented.
 
 ## trace
 

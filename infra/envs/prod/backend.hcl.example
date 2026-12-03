@@ -1,0 +1,9 @@
+# Partial backend configuration for `terraform init`.
+#
+#   terraform init -backend-config=backend.hcl
+#
+# Values come from `terraform output` in infra/bootstrap.
+# This file is git-ignored.
+
+resource_group_name  = "tubectl-tfstate-rg"
+storage_account_name = "tubectltfstateXXXXXX"
