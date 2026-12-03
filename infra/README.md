@@ -262,14 +262,30 @@ and no stored client secret. The `plan` job uses the `refs/heads/main`
 federated credential, while the `apply` job runs in the `prod` GitHub
 Environment and uses the `environment:prod` credential.
 
-Configure these **repository variables** (not secrets; OIDC issues a
-short-lived token at runtime):
+The Azure identifiers are stored as **repository secrets** (Settings → Secrets
+and variables → Actions → Secrets):
 
-| Variable | Source / purpose |
+| Secret | Source |
 |---|---|
 | `AZURE_CLIENT_ID` | `terraform output -raw client_id` in `infra/bootstrap` |
 | `AZURE_TENANT_ID` | `terraform output -raw tenant_id` |
 | `AZURE_SUBSCRIPTION_ID` | `terraform output -raw subscription_id` |
+
+```bash
+# From the repository root, after bootstrap has been applied:
+gh secret set AZURE_CLIENT_ID       --body "$(terraform -chdir=infra/bootstrap output -raw client_id)"
+gh secret set AZURE_TENANT_ID       --body "$(terraform -chdir=infra/bootstrap output -raw tenant_id)"
+gh secret set AZURE_SUBSCRIPTION_ID --body "$(terraform -chdir=infra/bootstrap output -raw subscription_id)"
+```
+
+They are identifiers, not credentials: OIDC still issues a short-lived token at
+runtime, and the federated credential is what authorizes the exchange.
+
+The remaining Terraform inputs are **repository variables** (Settings → Secrets
+and variables → Actions → Variables):
+
+| Variable | Source / purpose |
+|---|---|
 | `TF_STATE_RESOURCE_GROUP` | `terraform output -raw state_resource_group_name` |
 | `TF_STATE_STORAGE_ACCOUNT` | `terraform output -raw state_storage_account_name` |
 | `TF_APP_RESOURCE_GROUP` | `terraform output -raw app_resource_group_name` |
@@ -297,8 +313,9 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/infra.yml
+    secrets: inherit
     with:
-      worker_image: ghcr.io/manuelgilm/tubectl-worker:${{ github.sha }}
+      worker_image: ghcr.io/manuelgilm/tubectl-worker:sha-${{ github.sha }}
 ```
 
 Do not add a `pull_request` federated credential: fork PRs share that subject
