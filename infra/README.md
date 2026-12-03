@@ -189,21 +189,54 @@ Refresh tokens can rotate. The worker has write access to the vault so it can
 persist a rotated token. If you prefer read-only access, remove the write role
 and accept that a rotated token must be updated manually.
 
-## 5. Deploy a worker image
+## 5. Worker image
 
-The job references `var.worker_image`. Build and push, then apply. This
-assumes a `Dockerfile` at the repository root; that file arrives with the worker
-implementation, not with this infrastructure change.
+Pushing a Go change to `main` runs `.github/workflows/worker-image.yml`:
+
+1. `go test ./...` and `go vet ./...`
+2. Builds the root `Dockerfile`
+3. Pushes `ghcr.io/<owner>/tubectl-worker:sha-<full-sha>` and `:latest`
+4. Smoke-tests the image on pull requests (build only, no push)
+
+The current `tubectl worker` command is a placeholder that prints one line and
+exits. It exists to validate the image and the scheduled job before the polling
+loop is implemented.
+
+GHCR packages are **private by default**. Set the package visibility to public
+once in the GitHub package settings; the Container Apps Job has no registry
+credentials and pulls anonymously. Use the SHA tag for deployments; `latest` is
+only a convenience alias.
+
+Local build and smoke test:
 
 ```bash
-docker build -t ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD) .
-docker push ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD)
-
-terraform apply -var "worker_image=ghcr.io/manuelgilm/tubectl-worker:$(git rev-parse --short HEAD)"
+docker build -t tubectl-worker:local .
+docker run --rm tubectl-worker:local
+# tubectl worker: dummy run (polling not implemented yet)
 ```
 
-The placeholder `:bootstrap` tag lets the infrastructure apply before the first
-image exists. Executions will fail until a real image is pushed.
+### Manual deployment
+
+Infrastructure stays manual. After a SHA tag is pushed, either:
+
+- Open **Actions → Infrastructure → Run workflow**, check `apply`, and set
+  `worker_image` to `ghcr.io/<owner>/tubectl-worker:sha-<full-sha>`, or
+- Run it from the CLI:
+
+```bash
+gh workflow run infra.yml \
+  -f apply=true \
+  -f worker_image=ghcr.io/<owner>/tubectl-worker:sha-<full-sha>
+```
+
+Or apply locally from `infra/envs/prod`:
+
+```bash
+terraform apply -var "worker_image=ghcr.io/<owner>/tubectl-worker:sha-<full-sha>"
+```
+
+The `:bootstrap` default lets the first `terraform apply` succeed before an
+image exists; executions fail until a real image is configured.
 
 To run the job immediately instead of waiting for the schedule:
 
@@ -213,31 +246,64 @@ az containerapp job start \
   --resource-group "$(terraform output -raw resource_group_name)"
 ```
 
-## 6. GitHub Actions configuration
+## 6. GitHub Actions
 
-The bootstrap stack creates the OIDC identity. To let a workflow use it, add
-these **repository variables** (not secrets; OIDC issues a short-lived token at
-runtime):
+`.github/workflows/infra.yml` handles the deployment:
 
-| Variable | Source |
+| Event | What runs |
+|---|---|
+| Pull request touching `infra/**` | `terraform fmt -check` and `terraform validate` only |
+| Push to `main` touching `infra/**` | Validate, plan, then apply |
+| Manual dispatch | Validate and plan; apply only when `apply` is checked |
+| `workflow_call` | Available for future automated deployment; not wired yet |
+
+The workflow authenticates with OIDC directly; there is no `azure/login` step
+and no stored client secret. The `plan` job uses the `refs/heads/main`
+federated credential, while the `apply` job runs in the `prod` GitHub
+Environment and uses the `environment:prod` credential.
+
+Configure these **repository variables** (not secrets; OIDC issues a
+short-lived token at runtime):
+
+| Variable | Source / purpose |
 |---|---|
 | `AZURE_CLIENT_ID` | `terraform output -raw client_id` in `infra/bootstrap` |
 | `AZURE_TENANT_ID` | `terraform output -raw tenant_id` |
 | `AZURE_SUBSCRIPTION_ID` | `terraform output -raw subscription_id` |
+| `TF_STATE_RESOURCE_GROUP` | `terraform output -raw state_resource_group_name` |
+| `TF_STATE_STORAGE_ACCOUNT` | `terraform output -raw state_storage_account_name` |
+| `TF_APP_RESOURCE_GROUP` | `terraform output -raw app_resource_group_name` |
+| `TF_SQL_ADMIN_LOGIN` | Entra admin display name used in `terraform.tfvars` |
+| `TF_SQL_ADMIN_OBJECT_ID` | Entra admin object ID used in `terraform.tfvars` |
+| `TF_LOCATION` | Optional; defaults to `eastus` |
+| `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:bootstrap` |
+| `TF_NAME_PREFIX` | Optional; defaults to `tubectl` |
+| `TF_ENVIRONMENT` | Optional; defaults to `prod` |
+| `TF_SQL_DATABASE_NAME` | Optional; defaults to `tubectl` |
+| `MLFLOW_SERVER_URL` | Optional; defaults to the sandbox server |
+| `MLFLOW_EXPERIMENT_ID` | Optional; defaults to `0` |
 
 Create a GitHub Environment named `prod` and require reviewers if you want a
-manual gate before `terraform apply`. The federated credential for
-`environment:prod` only works from that environment.
+manual gate before `terraform apply`. The `environment:prod` federated
+credential only works from that environment.
 
-A workflow is not included in this change yet. It should:
+To have an image build deploy automatically later, call this workflow from the
+image workflow:
 
-1. Authenticate with `azure/login` using OIDC.
-2. Run `terraform fmt -check`, `terraform validate`, and `terraform plan`.
-3. Apply only from `main`, behind the `prod` environment.
-4. Pass the image SHA as `-var worker_image=...`.
+```yaml
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/infra.yml
+    with:
+      worker_image: ghcr.io/manuelgilm/tubectl-worker:${{ github.sha }}
+```
 
 Do not add a `pull_request` federated credential: fork PRs share that subject
-and would inherit deploy permissions.
+and would inherit deploy permissions. The workflow intentionally runs validation
+only for pull requests, with no Azure credentials.
 
 ## Cost and free-tier behavior
 
@@ -258,6 +324,9 @@ and would inherit deploy permissions.
   `.env*`, `set_env.sh`, and `meta.txt`.
 - OIDC federation is scoped to `refs/heads/main` and the `prod` environment.
   Fork pull requests do not receive Azure credentials.
+- The workflow pins third-party actions by commit SHA. In the repository
+  settings, require approval for outside collaborators and restrict Actions to
+  trusted actions; fork PRs run only the validation job.
 - Do not add a `pull_request` federated credential without a separate read-only
   identity; fork PRs can otherwise inherit deploy permissions.
 - SQL uses Entra-only authentication. Shared key access is disabled on both
@@ -290,6 +359,7 @@ credentials.
 | Symptom | Likely cause |
 |---|---|
 | `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
+| OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |
 | Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
 | Job fails pulling the image | The GHCR package is private or the tag does not exist |
 | SQL login fails for the worker | `CREATE USER` was not run, or the identity has no database role |
