@@ -412,3 +412,38 @@ credentials.
 | `CREATE USER ... FROM EXTERNAL PROVIDER` fails | The connected identity is not the Entra admin for the server |
 | Key Vault 403 | Role assignment has not propagated, or the worker uses the wrong `AZURE_CLIENT_ID` |
 | Database unavailable at month end | Free vCore allowance exhausted with `AutoPause` behavior |
+
+### Plan fails reading the application resource group
+
+An `AuthorizationFailed` for `Microsoft.Resources/subscriptions/resourceGroups/read`
+means the deploy identity cannot read the configured application resource group.
+Successful backend initialization only confirms access to the state account;
+it does not confirm access to the application resource group.
+
+From `infra/bootstrap`, using the **original bootstrap state** and an Azure
+login with permission to inspect the subscription and role assignments:
+
+```bash
+az account set --subscription "$(terraform output -raw subscription_id)"
+APP_RG=$(terraform output -raw app_resource_group_name)
+CLIENT_ID=$(terraform output -raw client_id)
+PRINCIPAL_ID=$(az ad sp show --id "$CLIENT_ID" --query id -o tsv)
+SCOPE=$(az group show --name "$APP_RG" --query id -o tsv)
+az role assignment list --assignee-object-id "$PRINCIPAL_ID" \
+  --scope "$SCOPE" --include-inherited --all -o table
+```
+
+Check that the subscription and tenant match the `AZURE_SUBSCRIPTION_ID` and
+`AZURE_TENANT_ID` repository secrets, `CLIENT_ID` matches `AZURE_CLIENT_ID`,
+and `APP_RG` matches the `TF_APP_RESOURCE_GROUP` repository variable. Compare
+`PRINCIPAL_ID` with the object ID in the error. The bootstrap configuration
+grants this principal `Contributor` and `User Access Administrator` on the
+application group; an inherited role can also grant access. If the group is
+missing, `az group show` fails and the group must be restored or the
+configuration corrected.
+
+If bootstrap-managed resources or assignments are missing, review
+`terraform plan` in `infra/bootstrap` with its original state and apply the
+appropriate changes with an authorized operator. Do not initialize a fresh
+bootstrap state to repair existing resources. Allow time for role assignments
+to propagate, then run the Infrastructure workflow again.
