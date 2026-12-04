@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/microsoft/go-mssqldb"
+	"github.com/microsoft/go-mssqldb/azuread"
 )
 
 type Config struct {
@@ -50,10 +50,11 @@ func Open(ctx context.Context, cfg Config) (*sql.DB, error) {
 		parts = append(parts, "user id="+cfg.ClientID)
 	}
 
-	db, err := sql.Open("sqlserver", strings.Join(parts, ";"))
+	connector, err := azuread.NewConnector(strings.Join(parts, ";"))
 	if err != nil {
-		return nil, fmt.Errorf("open sql server: %w", err)
+		return nil, fmt.Errorf("create Azure AD connector: %w", err)
 	}
+	db := sql.OpenDB(connector)
 
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
