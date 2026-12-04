@@ -226,9 +226,9 @@ Pushing a Go change to `main` runs `.github/workflows/worker-image.yml`:
 3. Pushes `ghcr.io/<owner>/tubectl-worker:sha-<full-sha>` and `:latest`
 4. Smoke-tests the image on pull requests (build only, no push)
 
-The current `tubectl worker` command is a placeholder that prints one line and
-exits. It exists to validate the image and the scheduled job before the polling
-loop is implemented.
+The worker syncs `registered_videos.yaml` (copied into the image), polls comment
+threads per video, stores comments, cursors, and transcripts in Azure SQL, and
+drafts and posts replies. Its schedule and limits live in `job.tf`.
 
 GHCR packages are **private by default**. Set the package visibility to public
 once in the GitHub package settings; the Container Apps Job has no registry
@@ -239,9 +239,15 @@ Local build and smoke test:
 
 ```bash
 docker build -t tubectl-worker:local .
-docker run --rm tubectl-worker:local
-# tubectl worker: dummy run (polling not implemented yet)
+docker run --rm --entrypoint /tubectl tubectl-worker:local worker --help
 ```
+
+Running a real cycle locally requires `SQL_SERVER`, `SQL_DATABASE`,
+`SQL_FEDAUTH`, and either Key Vault or the credential environment variables.
+Use `--migrate-only` to create the schema and `--dry-run` to avoid posting.
+When running from the repository, set
+`REGISTERED_VIDEOS_FILE=registered_videos.yaml` because the default path exists
+only inside the image.
 
 ### Manual deployment
 

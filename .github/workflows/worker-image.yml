@@ -9,6 +9,8 @@ on:
       - "go.sum"
       - "Dockerfile"
       - ".dockerignore"
+      - "registered_videos.yaml"
+      - "internal/storage/sqlserver/migrations/**"
       - ".github/workflows/worker-image.yml"
   pull_request:
     paths:
@@ -17,6 +19,8 @@ on:
       - "go.sum"
       - "Dockerfile"
       - ".dockerignore"
+      - "registered_videos.yaml"
+      - "internal/storage/sqlserver/migrations/**"
       - ".github/workflows/worker-image.yml"
   workflow_dispatch:
 
@@ -111,7 +115,7 @@ jobs:
 
       - name: Smoke test
         if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
-        run: docker run --rm "${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}"
+        run: docker run --rm --entrypoint /tubectl "${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}" worker --help
 
       - name: Record image reference
         id: ref

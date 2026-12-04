@@ -70,6 +70,38 @@ resource "azurerm_container_app_job" "worker" {
         value = var.sql_database_name
       }
       env {
+        name  = "SQL_FEDAUTH"
+        value = "ActiveDirectoryManagedIdentity"
+      }
+      env {
+        name  = "WORKER_MODEL"
+        value = "gpt-4o-mini"
+      }
+      env {
+        name  = "BACKFILL_DAYS"
+        value = "7"
+      }
+      env {
+        name  = "MAX_PAGES"
+        value = "5"
+      }
+      env {
+        name  = "MAX_REPLIES_PER_RUN"
+        value = "25"
+      }
+      env {
+        name  = "MAX_REPLIES_PER_DAY"
+        value = "50"
+      }
+      env {
+        name  = "REGISTERED_VIDEOS_FILE"
+        value = "/registered_videos.yaml"
+      }
+      env {
+        name  = "TRANSCRIPT_LANGUAGE"
+        value = "en"
+      }
+      env {
         name  = "MLFLOW_SERVER_URL"
         value = var.mlflow_server_url
       }

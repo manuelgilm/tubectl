@@ -17,6 +17,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 FROM gcr.io/distroless/static-debian12:nonroot
 
 COPY --from=build /out/tubectl /tubectl
+COPY registered_videos.yaml /registered_videos.yaml
 
 # The scheduled job invokes the worker command. Other tubectl subcommands remain
 # available for debugging with:
