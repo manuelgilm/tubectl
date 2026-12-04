@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -132,6 +133,50 @@ func tokenFromOAuth2(t *oauth2.Token) *Token {
 		TokenType:    t.TokenType,
 		ExpiresAt:    t.Expiry,
 	}
+}
+
+// TokenFromSecret builds a usable token from a Key Vault secret. The secret can
+// be either a full token JSON document (the format written by `tubectl auth
+// youtube`) or a bare refresh token.
+func TokenFromSecret(ctx context.Context, clientID, clientSecret, secret string) (*Token, error) {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return nil, fmt.Errorf("empty token secret")
+	}
+
+	token := &Token{}
+	if strings.HasPrefix(secret, "{") {
+		if err := json.Unmarshal([]byte(secret), token); err != nil {
+			return nil, fmt.Errorf("decoding token secret: %w", err)
+		}
+	} else {
+		token.RefreshToken = secret
+	}
+
+	if token.Valid() {
+		return token, nil
+	}
+	if token.RefreshToken == "" {
+		return nil, fmt.Errorf("token secret has no refresh token and the access token is expired")
+	}
+
+	config := &oauth2.Config{
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
+		Endpoint:     google.Endpoint,
+		Scopes:       []string{ScopeYoutubeForceSsl},
+	}
+	source := config.TokenSource(ctx, &oauth2.Token{
+		AccessToken:  token.AccessToken,
+		RefreshToken: token.RefreshToken,
+		TokenType:    token.TokenType,
+		Expiry:       token.ExpiresAt,
+	})
+	fresh, err := source.Token()
+	if err != nil {
+		return nil, fmt.Errorf("refreshing YouTube token: %w", err)
+	}
+	return tokenFromOAuth2(fresh), nil
 }
 
 // RefreshToken attempts to refresh an expired OAuth token using the stored

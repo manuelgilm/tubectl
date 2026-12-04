@@ -72,11 +72,15 @@ Generate an AI reply to a comment using the video transcript as context, then op
 
 ## worker
 
-`tubectl worker`
+`tubectl worker [--dry-run] [--migrate-only] [--video-id <id>]`
 
-Placeholder entrypoint used by the scheduled Container Apps Job. It prints one
-line and exits successfully so the schedule can be validated before the polling
-loop is implemented.
+Runs one worker cycle: sync the video list from `registered_videos.yaml`, poll
+comments into Azure SQL, draft replies for new top-level comments, and post them.
+The Container Apps Job schedule controls how often it runs.
+
+- `--dry-run`: generate and store drafts without posting
+- `--migrate-only`: apply database migrations and exit
+- `--video-id`: process only one video, for local testing
 
 ## trace
 

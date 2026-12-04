@@ -189,15 +189,37 @@ Use with `--prompt-file path/to/prompt.yaml`.
 
 ### `tubectl worker`
 
-Placeholder entrypoint used by the scheduled Container Apps Job:
+Runs one scheduled worker cycle against Azure SQL:
 
 ```bash
 tubectl worker
 ```
 
-It prints a single line and exits successfully. It exists to validate the
-container image and the job schedule; the polling loop will replace it. See
-`infra/README.md` for the image and deployment flow.
+The cycle:
+
+1. Syncs the video list from `registered_videos.yaml`, which is baked into the
+   container image.
+2. Polls comment threads per video and stores comments, cursors, and transcripts
+   in Azure SQL.
+3. Drafts a reply for every new top-level comment from another author.
+4. Posts the reply, unless `--dry-run` is set.
+
+Replies are subject to `MAX_REPLIES_PER_RUN` and `MAX_REPLIES_PER_DAY`; adjust
+those in `job.tf` if your channel receives more comments. The first run only
+considers comments from the last `BACKFILL_DAYS` days (default 7), so it does
+not reply to years of old comments.
+
+| Flag | Description |
+|---|---|
+| `--dry-run` | Generate and store drafts without posting |
+| `--migrate-only` | Apply database migrations and exit |
+| `--video-id` | Process only one video, for local testing |
+
+Configuration is environment-driven: `SQL_SERVER`, `SQL_DATABASE`,
+`SQL_FEDAUTH`, `AZURE_CLIENT_ID`, `KEY_VAULT_URI`, `MLFLOW_SERVER_URL`,
+`WORKER_MODEL`, `BACKFILL_DAYS`, `MAX_PAGES`, `MAX_REPLIES_PER_RUN`,
+`MAX_REPLIES_PER_DAY`, and `TRANSCRIPT_LANGUAGE`. See `infra/README.md` for the
+deployment flow.
 
 ### `tubectl prompt`
 

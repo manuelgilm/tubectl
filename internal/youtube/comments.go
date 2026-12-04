@@ -6,12 +6,22 @@ type CommentThread struct {
 	Snippet struct {
 		VideoID         string `json:"videoId"`
 		TopLevelComment struct {
+			ID      string `json:"id"`
 			Snippet struct {
 				AuthorDisplayName string `json:"authorDisplayName"`
-				TextDisplay       string `json:"textDisplay"`
-				PublishedAt       string `json:"publishedAt"`
+				AuthorChannelID   struct {
+					Value string `json:"value"`
+				} `json:"authorChannelId"`
+				TextDisplay  string `json:"textDisplay"`
+				TextOriginal string `json:"textOriginal"`
+				ParentID     string `json:"parentId"`
+				PublishedAt  string `json:"publishedAt"`
+				UpdatedAt    string `json:"updatedAt"`
 			} `json:"snippet"`
 		} `json:"topLevelComment"`
+		Replies struct {
+			Comments []Comment `json:"comments"`
+		} `json:"replies"`
 	} `json:"snippet"`
 }
 
@@ -19,7 +29,13 @@ type Comment struct {
 	ID      string `json:"id"`
 	Snippet struct {
 		AuthorDisplayName string `json:"authorDisplayName"`
-		TextDisplay       string `json:"textDisplay"`
-		PublishedAt       string `json:"publishedAt"`
+		AuthorChannelID   struct {
+			Value string `json:"value"`
+		} `json:"authorChannelId"`
+		TextDisplay  string `json:"textDisplay"`
+		TextOriginal string `json:"textOriginal"`
+		ParentID     string `json:"parentId"`
+		PublishedAt  string `json:"publishedAt"`
+		UpdatedAt    string `json:"updatedAt"`
 	} `json:"snippet"`
 }
