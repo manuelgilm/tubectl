@@ -1,23 +1,41 @@
 # tubectl
 
-CLI for YouTube comment management and AI-powered automations.
-`tubectl` fetches video metadata, transcripts, and comments from the
-YouTube Data API, caches them locally, and uses OpenAI to generate
-intelligent replies. It can run interactively or as a scheduled
-GitHub Actions bot to automatically reply to new comments.
+CLI and hosted worker for YouTube comment management and AI-powered
+automations. `tubectl` fetches video metadata, transcripts, and comments from
+the YouTube Data API. The CLI caches them locally; the hosted worker stores
+them in Azure SQL and runs on a Container Apps Job every 30 minutes. Replies are
+generated through the MLflow gateway with an OpenAI fallback.
+
+The CLI can be used interactively for diagnostics, while the worker handles
+scheduled polling and replies. Both share the same YouTube, AI, and prompt
+code.
 
 ## Prerequisites
 
 | Variable | Required For |
 |---|---|
-| `OPENAI_API_KEY` | `tubectl ai` and `tubectl bot` commands |
+| `OPENAI_API_KEY` | `tubectl ai`, `tubectl bot`, and worker fallback. Optional when MLflow gateway credentials are set |
 | `YOUTUBE_CLIENT_ID` | `tubectl auth youtube` (OAuth) |
 | `YOUTUBE_CLIENT_SECRET` | `tubectl auth youtube` (OAuth) |
-| `MLFLOW_TRACKING_USERNAME` | `tubectl auth mlflow`, `tubectl prompt`, and MLflow tracing |
-| `MLFLOW_TRACKING_PASSWORD` | `tubectl auth mlflow`, `tubectl prompt`, and MLflow tracing |
-| `MLFLOW_SERVER_URL` | `tubectl auth mlflow`, `tubectl prompt`, and MLflow tracing (default `https://sandbox-mlflow.gilmanuel.com`) |
-| `MLFLOW_TRACING_ENABLED` | MLflow tracing — set to `true` to enable (`ai` / `bot` commands) |
-| `MLFLOW_EXPERIMENT_ID` | MLflow tracing — routes traces to a specific experiment (default `"0"`)
+| `MLFLOW_TRACKING_USERNAME` | `tubectl auth mlflow`, `tubectl prompt`, `tubectl trace`, and the worker's AI gateway |
+| `MLFLOW_TRACKING_PASSWORD` | `tubectl auth mlflow`, `tubectl prompt`, `tubectl trace`, and the worker's AI gateway |
+| `MLFLOW_SERVER_URL` | MLflow gateway, prompt registry, and trace inspection (default `https://sandbox-mlflow.gilmanuel.com`) |
+| `SQL_SERVER` | `tubectl worker` (Azure SQL hostname) |
+| `SQL_DATABASE` | `tubectl worker` (database name) |
+| `SQL_FEDAUTH` | `tubectl worker` (`ActiveDirectoryManagedIdentity` in Azure, `ActiveDirectoryDefault` locally) |
+| `AZURE_CLIENT_ID` | `tubectl worker` (user-assigned managed identity) |
+| `AZURE_TENANT_ID` | `tubectl worker` (tenant) |
+| `KEY_VAULT_URI` | `tubectl worker` (runtime secrets) |
+
+The hosted worker reads the YouTube, MLflow, and OpenAI credentials from Key
+Vault rather than environment variables. See
+[`infra/README.md`](infra/README.md) for the secret names and deployment.
+For a local worker without Key Vault, set `YOUTUBE_REFRESH_TOKEN` and optionally
+`YOUTUBE_OWNER_REFRESH_TOKEN` as environment variables.
+
+> **Tracing note:** the active code does not export OpenTelemetry traces.
+> `tubectl trace` still reads traces already recorded on the MLflow server.
+> `MLFLOW_TRACING_ENABLED` has no effect on the current CLI or worker.
 
 ## Installation
 
@@ -65,6 +83,17 @@ tubectl bot answer-comment --video-id dQw4w9WgXcQ --comment-id Ug...
 tubectl bot answer-comment --video-id dQw4w9WgXcQ --comment-id Ug... --auto-approve
 ```
 
+## Hosted worker
+
+The repository also includes a hosted worker that runs every 30 minutes in a
+Container Apps Job. It stores videos, comments, transcripts, cursors, reply
+jobs, and job runs in Azure SQL, and reads its credentials from Key Vault.
+
+Its video list is baked into the container image from
+`registered_videos.yaml`. Changing the list requires rebuilding and redeploying
+the image. See [`infra/README.md`](infra/README.md) for the deployment flow and
+the `tubectl worker` section below for the runtime behavior.
+
 ## State Directory
 
 `tubectl` stores all local state under `~/.tubectl/`:
@@ -78,6 +107,9 @@ tubectl bot answer-comment --video-id dQw4w9WgXcQ --comment-id Ug... --auto-appr
 ```
 
 Created on first use with `tubectl init`.
+
+The hosted worker does not use `~/.tubectl`; it stores application state in
+Azure SQL and credentials in Key Vault.
 
 ## Command Reference
 
@@ -101,7 +133,11 @@ tubectl auth mlflow --username <user> --password <pass> [--server-url <url>] --f
 
 **YouTube**: Opens a browser URL, listens for the OAuth callback on a local port, and saves the token to `~/.tubectl/auth/youtube.json` (or `~/.tubectl/auth/youtube.owner.json` with `--owner`). Requires `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` environment variables. Transcript downloads use the owner token when available (see the "Two tokens" section).
 
-The OAuth redirect URI must be configured in the Google Cloud Console as `http://127.0.0.1:{port}/callback` (the port is chosen at runtime).
+The OAuth redirect uses a loopback address on a runtime-selected port. Create an
+OAuth client of type **Desktop app**, which supports
+`http://127.0.0.1:<port>/callback` without registering every port. If the OAuth
+consent screen remains in **Testing**, refresh tokens expire after 7 days;
+publish the app or use an Internal app for long-lived tokens.
 
 **MLflow**: Saves credentials to `~/.tubectl/auth/mlflow.json`. Can also use `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` environment variables instead of flags.
 
@@ -143,13 +179,16 @@ Operations on individual comments.
 
 ### `tubectl ai`
 
-Low-level interaction with OpenAI.
+Low-level interaction with the configured LLM backend. When MLflow credentials
+are available, requests go to the MLflow gateway; otherwise they go directly to
+OpenAI.
 
 | Subcommand | Flags | Description |
 |---|---|---|
 | `complete` | `--query` (required), `--model` | Send a prompt to the LLM and print the response |
 
-Defaults to `gpt-4o-mini`. The model can be overridden with `--model`.
+Defaults to `gpt-4o-mini`. With MLflow credentials, `--model` is a gateway
+endpoint name; without them it is an OpenAI model.
 
 ### `tubectl bot`
 
@@ -164,7 +203,7 @@ YouTube automations powered by AI.
 1. Fetches the comment by `--comment-id`
 2. Loads the transcript for `--video-id` (SQLite cache or API). Use `--transcript-language` to pick a language (default `en`).
 3. Builds a prompt with the comment text and transcript as context
-4. Calls OpenAI to generate a reply (model defaults to `gpt-4o-mini`; override with `--model`)
+4. Calls the MLflow gateway (or OpenAI when gateway credentials are unavailable) to generate a reply (model defaults to `gpt-4o-mini`; override with `--model`)
 5. By default: shows the reply, asks for confirmation, then posts via the YouTube API
 6. `--only-print`: just print the reply, don't post
 7. `--auto-approve`: skip the confirmation prompt and post immediately
@@ -197,17 +236,50 @@ tubectl worker
 
 The cycle:
 
-1. Syncs the video list from `registered_videos.yaml`, which is baked into the
+1. Opens Azure SQL with the worker's managed identity, runs embedded migrations
+   under an application lock, and starts a `job_runs` row.
+2. Loads secrets from Key Vault and refreshes the bot and owner YouTube tokens.
+3. Syncs the video list from `registered_videos.yaml`, which is baked into the
    container image.
-2. Polls comment threads per video and stores comments, cursors, and transcripts
-   in Azure SQL.
-3. Drafts a reply for every new top-level comment from another author.
-4. Posts the reply, unless `--dry-run` is set.
+4. Polls comment threads per video, upserts comments and inline replies,
+   advances per-video cursors, and creates reply jobs for new top-level
+   comments.
+5. For each reply job, loads or fetches the transcript, builds the prompt, calls
+   the AI backend, stores the draft, and posts it through the bot account.
+6. Records `reply_attempts` and finishes the `job_runs` row.
+
+The reply state machine is:
+
+```text
+pending → drafted → posting → posted
+                 ↘ failed → pending (retry)
+pending → skipped
+```
+
+`posting` is written before the YouTube API call. A row left in `posting` is
+reconciled against YouTube before retrying, so a crash after posting does not
+create a duplicate.
+
+The worker persists:
+
+```text
+videos, comments, transcripts, reply_jobs,
+reply_attempts, cursors, job_runs
+```
+
+`BACKFILL_DAYS` only applies when a video has no cursor. To re-backfill, delete
+the cursor:
+
+```sql
+DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+```
+
+`MAX_PAGES` caps pages per run. When the cap is reached, the cursor is set to
+the oldest processed comment, so the next run continues instead of skipping
+pages.
 
 Replies are subject to `MAX_REPLIES_PER_RUN` and `MAX_REPLIES_PER_DAY`; adjust
-those in `job.tf` if your channel receives more comments. The first run only
-considers comments from the last `BACKFILL_DAYS` days (default 7), so it does
-not reply to years of old comments.
+those in `job.tf` if your channel receives more comments.
 
 | Flag | Description |
 |---|---|
@@ -218,8 +290,16 @@ not reply to years of old comments.
 Configuration is environment-driven: `SQL_SERVER`, `SQL_DATABASE`,
 `SQL_FEDAUTH`, `AZURE_CLIENT_ID`, `KEY_VAULT_URI`, `MLFLOW_SERVER_URL`,
 `WORKER_MODEL`, `BACKFILL_DAYS`, `MAX_PAGES`, `MAX_REPLIES_PER_RUN`,
-`MAX_REPLIES_PER_DAY`, and `TRANSCRIPT_LANGUAGE`. See `infra/README.md` for the
-deployment flow.
+`MAX_REPLIES_PER_DAY`, `REGISTERED_VIDEOS_FILE`, and `TRANSCRIPT_LANGUAGE`.
+See `infra/README.md` for the deployment flow.
+
+The worker reads the following Key Vault secrets by name:
+
+```text
+youtube-client-id, youtube-client-secret,
+youtube-refresh-token, youtube-owner-refresh-token,
+mlflow-username, mlflow-password, openai-api-key
+```
 
 ### `tubectl prompt`
 
@@ -256,41 +336,14 @@ tubectl trace get tr-4bf92f3577b34da6a3ce929d0e0e4736
 > accepts simple `experiment_ids` query params; the v3 search endpoint requires
 > a serialized `locations` payload and offers nothing extra for listing.
 
-### MLflow Tracing
+### MLflow tracing (legacy)
 
-`tubectl` can trace OpenAI API calls to an MLflow server using the
-OpenTelemetry protocol (protobuf). Each `ai complete` or `bot answer-comment`
-invocation creates a trace with:
+The active CLI and worker do not export OpenTelemetry traces. The previous
+implementation is preserved in `archive/ml-tracing/` and is not wired into the
+running commands, so `MLFLOW_TRACING_ENABLED` has no effect.
 
-- Model name, prompt messages, and response
-- Token usage (prompt, completion, total)
-- Latency and finish reason
-- Error information on failure
-- Trace tags (`bot answer-comment` attaches `source`, `comment_id`, and `video_id`)
-
-Enable it with `MLFLOW_TRACING_ENABLED=true` and configure MLflow credentials
-(shared with `tubectl prompt` and `tubectl auth mlflow`):
-
-```bash
-export MLFLOW_TRACING_ENABLED=true
-export MLFLOW_SERVER_URL=http://localhost:5000   # optional, defaults to https://sandbox-mlflow.gilmanuel.com
-
-# Using environment variables:
-export MLFLOW_TRACKING_USERNAME=admin
-export MLFLOW_TRACKING_PASSWORD=secret
-tubectl ai complete --query "Hello"
-
-# Or using saved credentials:
-tubectl auth mlflow --username admin --password secret
-tubectl ai complete --query "Hello"
-```
-
-Traces appear in the MLflow UI under the experiment specified by `MLFLOW_EXPERIMENT_ID` (default `"0"`). No tracing occurs when
-`MLFLOW_TRACING_ENABLED` is unset or not `"true"`. Trace failures (network,
-server errors) are logged to stderr and never block the command.
-
-Inspect recorded traces from the CLI with `tubectl trace list` and
-`tubectl trace get <traceID>` (see the `tubectl trace` section above).
+`tubectl trace` still reads traces that already exist on the MLflow server; see
+the `tubectl trace` section above.
 
 ## Output Format
 
@@ -360,42 +413,74 @@ tubectl video get --video-id dQw4w9WgXcQ > video.json
 ]
 ```
 
-## GitHub Actions Auto-Reply
+## Legacy GitHub Actions auto-reply
 
-The repository includes a GitHub Actions workflow (`.github/workflows/reply-to-comments.yml`) that runs on a schedule (every 2 hours) and automatically replies to new YouTube comments using the AI bot.
+The repository still contains `.github/workflows/reply-to-comments.yml`, a
+legacy workflow that runs every 2 hours. The hosted Container Apps worker is the
+primary automation; this workflow is retained for comparison and older setups.
 
-The workflow:
+The legacy workflow:
 
 1. **Builds** `tubectl` and restores a base64-encoded OAuth token from a secret.
-2. **Fetches comments** for each video listed in `registered_videos.yaml`.
-3. **Filters** for comments posted since the last run.
-4. **Generates replies** via `tubectl bot answer-comment --auto-approve` for each new comment.
-5. **Tracks** which comments have been replied to across runs using `pending.json` artifacts.
+2. **Fetches comments** for each video in `registered_videos.yaml`.
+3. **Selects** comments published in the last 2 hours.
+4. **Generates replies** with `tubectl bot answer-comment --auto-approve`.
+5. **Writes** a per-run `pending.json` artifact.
 
-Required secrets:
+It does **not** persist reply history between runs. A rerun or a gap in the
+schedule can therefore miss or duplicate comments; the hosted worker avoids this
+with the `comments`, `reply_jobs`, and `cursors` tables in Azure SQL.
+
+Required secrets for the legacy workflow:
 
 | Secret | Description |
 |--------|-------------|
 | `YOUTUBE_CLIENT_ID` | YouTube OAuth client ID |
 | `YOUTUBE_CLIENT_SECRET` | YouTube OAuth client secret |
-| `OPENAI_API_KEY` | OpenAI API key for the AI bot |
+| `OPENAI_API_KEY` | OpenAI API key for the AI bot (fallback when the MLflow gateway is unavailable) |
+| `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` | MLflow gateway credentials, when used |
 | `TUBECTL_TOKEN` | Base64-encoded OAuth token file saved by `tubectl auth youtube` |
 | `TUBECTL_OWNER_TOKEN` | Base64-encoded owner OAuth token (`~/.tubectl/auth/youtube.owner.json`) — used only for transcript downloads |
 
-To set up: run `tubectl auth youtube` locally, base64-encode `~/.tubectl/auth/youtube.json`, and add it as the `TUBECTL_TOKEN` secret.
+The hosted worker does **not** use these GitHub secrets. It reads the same
+credentials from Key Vault under the names listed below.
 
 ## Two tokens
 
-The bot uses two separate YouTube accounts:
+The automation uses two separate YouTube accounts:
 
-- **Default token** (`~/.tubectl/auth/youtube.json`, secret `TUBECTL_TOKEN`): the bot channel that reads/answers comments.
-- **Owner token** (`~/.tubectl/auth/youtube.owner.json`, secret `TUBECTL_OWNER_TOKEN`): the account that owns your videos. The `captions.download` API is **owner-only**, so transcript downloads must use it; with the wrong account they return HTTP 403.
+- **Default/bot token** (`~/.tubectl/auth/youtube.json`): the bot channel that
+  reads and answers comments. In the hosted worker it is the Key Vault secret
+  `youtube-refresh-token`.
+- **Owner token** (`~/.tubectl/auth/youtube.owner.json`): the account that owns
+  your videos. The `captions.download` API is **owner-only**, so transcript
+  downloads must use it; with the wrong account they return HTTP 403. In the
+  hosted worker it is the Key Vault secret `youtube-owner-refresh-token`.
 
-`get-transcript`, `answer-comment` (transcript context), and the CI fetch step all use the owner token when present. If it is missing, `tubectl` falls back to the default token and prints a warning. To set it up:
+The legacy GitHub workflow stores these as `TUBECTL_TOKEN` and
+`TUBECTL_OWNER_TOKEN`. The hosted worker stores the full token JSON (or a bare
+refresh token) in Key Vault.
+
+`get-transcript`, `answer-comment` (transcript context), and the worker's
+transcript step use the owner token when present. If it is missing, they fall
+back to the default token and print a warning.
+
+To set it up:
 
 1. Run `tubectl auth youtube --owner` while logged in as the owner account.
-2. `base64 -w0 ~/.tubectl/auth/youtube.owner.json`, then add it as the `TUBECTL_OWNER_TOKEN` secret.
-3. Verify: `tubectl auth youtube whoami --owner` should print your videos' channel.
+2. For the legacy workflow: `base64 -w0 ~/.tubectl/auth/youtube.owner.json`,
+   then add it as `TUBECTL_OWNER_TOKEN`.
+3. For the hosted worker, store the token file in Key Vault:
+
+   ```bash
+   az keyvault secret set \
+     --vault-name <vault> \
+     --name youtube-owner-refresh-token \
+     --file ~/.tubectl/auth/youtube.owner.json
+   ```
+
+4. Verify: `tubectl auth youtube whoami --owner` should print your videos'
+   channel.
 
 ## Makefile Targets
 
@@ -416,9 +501,85 @@ If you see errors about missing config or database files, run `tubectl init` fir
 
 `tubectl` automatically refreshes expired tokens when making API calls, but the refresh requires `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` to be set in the environment. If refresh fails, re-authenticate with `tubectl auth youtube --force`.
 
+### Hosted worker cannot log in to Azure SQL
+
+If the error is:
+
+```text
+Login failed for user '...'.
+Reason: Azure Active Directory only authentication is enabled.
+```
+
+the client is attempting SQL authentication instead of sending an Entra token.
+The worker must use the `azuread` connector with
+`fedauth=ActiveDirectoryManagedIdentity`; the plain `sqlserver` driver ignores
+`fedauth`. Rebuild the worker image with the current code.
+
+If the error is:
+
+```text
+Login failed for user '<token-identified principal>'.
+```
+
+the token is being sent but no database user matches it. Verify the user in the
+`tubectl` database:
+
+```sql
+SELECT name, type_desc, CONVERT(varchar(85), sid, 1) AS sid
+FROM sys.database_principals
+WHERE name = 'tubectl-prod-worker-id';
+```
+
+Recreate it as the Entra admin if needed:
+
+```sql
+CREATE USER [tubectl-prod-worker-id] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [tubectl-prod-worker-id];
+ALTER ROLE db_datawriter ADD MEMBER [tubectl-prod-worker-id];
+ALTER ROLE db_ddladmin   ADD MEMBER [tubectl-prod-worker-id];
+```
+
+### Worker finds no comments
+
+`comments = 0` and `job_runs.processed = 0` usually mean there are no top-level
+comments inside the backfill window. `BACKFILL_DAYS` defaults to 7 and only
+applies when the video has no cursor.
+
+- For an old video, increase `BACKFILL_DAYS` in `job.tf` or with
+  `az containerapp job update --set-env-vars BACKFILL_DAYS=...`.
+- Delete the cursor to force a new scan:
+  ```sql
+  DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+  ```
+- Check `MAX_PAGES`; the worker continues from the oldest processed comment on
+  the next run when it reaches the cap.
+
+### Key Vault secret failures
+
+A `404 SecretNotFound` means the secret name is missing. The worker requires:
+
+```text
+youtube-client-id
+youtube-client-secret
+youtube-refresh-token
+```
+
+Optional secrets:
+
+```text
+youtube-owner-refresh-token
+mlflow-username
+mlflow-password
+openai-api-key
+```
+
+A `403 Forbidden` usually means the worker identity's `Key Vault Secrets
+Officer` assignment has not propagated yet, or the job is using the wrong
+`AZURE_CLIENT_ID`.
+
 ### Transcript not available
 
-Not all YouTube videos have captions enabled. `tubectl` attempts the OAuth-authenticated caption download first, then falls back to the public timedtext endpoint. If both fail, the transcript is reported as unavailable and the bot command continues without transcript context.
+Not all YouTube videos have captions enabled. `tubectl` attempts the OAuth-authenticated caption download first, then falls back to the public timedtext endpoint. If both fail, the transcript is reported as unavailable and the CLI command or worker continues without transcript context.
 
 ### Caption download returns 403 / "forbidden"
 
@@ -430,7 +591,9 @@ The public timedtext endpoint can return an empty body from datacenter IPs (PO-t
 
 ### Traces not appearing in MLflow
 
-Check that `MLFLOW_TRACING_ENABLED=true` is set. If it is, verify the MLflow server URL with `MLFLOW_SERVER_URL` — the default of `https://sandbox-mlflow.gilmanuel.com` is a remote server. Tracing uses the same credentials as `tubectl prompt` (env vars or `tubectl auth mlflow`). If traces appear in the wrong experiment, set `MLFLOW_EXPERIMENT_ID` to the correct experiment ID.
+The active CLI and worker do not export traces. The old tracing implementation
+is archived under `archive/ml-tracing/`; `MLFLOW_TRACING_ENABLED` has no effect.
+`tubectl trace` only reads traces that another process has already recorded.
 
 ## License
 

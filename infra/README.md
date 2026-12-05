@@ -209,17 +209,22 @@ az keyvault secret set --vault-name "$KV" --name mlflow-password           --val
 az keyvault secret set --vault-name "$KV" --name openai-api-key            --value "..."
 ```
 
-The worker reads these by name using its managed identity. If CI applies
-Terraform and you apply from your laptop, set `operator_object_id` to your own
-object ID so you have `Key Vault Secrets Officer` on the vault.
+The worker reads these by name using its managed identity. For the two refresh
+tokens, `--file ~/.tubectl/auth/youtube.json` (and
+`youtube.owner.json`) is usually easier than passing the JSON with `--value`.
+If CI applies Terraform and you apply from your laptop, set
+`operator_object_id` to your own object ID so you have `Key Vault Secrets
+Officer` on the vault.
 
-Refresh tokens can rotate. The worker has write access to the vault so it can
-persist a rotated token. If you prefer read-only access, remove the write role
-and accept that a rotated token must be updated manually.
+The worker identity has write access to the vault, but the current code does
+**not** persist rotated refresh tokens. If Google rotates one, update the secret
+manually. You can reduce the identity to `Key Vault Secrets User` if you do not
+plan to add write-back.
 
 ## 5. Worker image
 
-Pushing a Go change to `main` runs `.github/workflows/worker-image.yml`:
+Pushing a Go change, a migration change, or a `registered_videos.yaml` change
+to `main` runs `.github/workflows/worker-image.yml`:
 
 1. `go test ./...` and `go vet ./...`
 2. Builds the root `Dockerfile`
@@ -229,6 +234,10 @@ Pushing a Go change to `main` runs `.github/workflows/worker-image.yml`:
 The worker syncs `registered_videos.yaml` (copied into the image), polls comment
 threads per video, stores comments, cursors, and transcripts in Azure SQL, and
 drafts and posts replies. Its schedule and limits live in `job.tf`.
+
+Because the YAML is baked into the image, changing the video list requires a new
+image build and deployment; editing the file in the repository alone is not
+enough.
 
 GHCR packages are **private by default**. Set the package visibility to public
 once in the GitHub package settings; the Container Apps Job has no registry
@@ -248,6 +257,101 @@ Use `--migrate-only` to create the schema and `--dry-run` to avoid posting.
 When running from the repository, set
 `REGISTERED_VIDEOS_FILE=registered_videos.yaml` because the default path exists
 only inside the image.
+
+### Worker execution flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as ACA Job schedule
+    participant W as Worker
+    participant KV as Key Vault
+    participant G as Google OAuth
+    participant DB as Azure SQL
+    participant YT as YouTube API
+    participant AI as MLflow gateway or OpenAI
+    participant LOG as Log Analytics
+
+    S->>W: Trigger execution (/tubectl worker)
+    W->>KV: Read secrets via managed identity
+    KV-->>W: YouTube, MLflow, OpenAI credentials
+    W->>G: Refresh bot and owner access tokens
+    G-->>W: Access tokens
+    W->>YT: channels.list(mine=true)
+    YT-->>W: Bot channel ID
+    W->>DB: Connect via Azure AD connector (managed identity)
+    W->>DB: Run migrations under sp_getapplock
+    W->>DB: Start job_run
+    W->>W: Read /registered_videos.yaml
+    W->>DB: Upsert videos, disable removed ones
+
+    loop Each enabled video
+        W->>DB: Load cursor
+        W->>YT: commentThreads.list (bot token)
+        YT-->>W: Threads and inline replies
+        W->>DB: Upsert comments
+        W->>DB: Ensure reply_jobs for new top-level comments
+        W->>DB: Advance cursor
+    end
+
+    loop Each reply job (capped)
+        W->>DB: Load comment
+        W->>DB: Load transcript
+        opt Transcript missing
+            W->>YT: captions.list + captions.download (owner token)
+            YT-->>W: Caption track
+            W->>DB: Save transcript
+        end
+        W->>AI: Generate reply
+        AI-->>W: Draft
+        W->>DB: Save draft + reply_attempt
+        alt dry-run
+            Note over W: Stop before posting
+        else Auto-post
+            W->>DB: state = posting
+            W->>YT: comments.insert (bot token)
+            YT-->>W: posted_id
+            W->>DB: state = posted
+            W->>DB: Save reply_attempt
+        end
+    end
+
+    W->>DB: Finish job_run
+    W-->>LOG: Structured JSON logs
+    Note over W,DB: Idempotency from comments.id, reply_jobs.comment_id, posting state, and posted_id
+    Note over W: Limits: BACKFILL_DAYS, MAX_PAGES, MAX_REPLIES_PER_RUN, MAX_REPLIES_PER_DAY
+```
+
+### Dry run and backfill
+
+Generate drafts without posting:
+
+```bash
+az containerapp job update \
+  --name tubectl-prod-worker \
+  --resource-group tubectl-prod-rg \
+  --args="--dry-run"
+```
+
+The equals form is required; otherwise the Azure CLI parses `--dry-run` as its
+own option. Remove the override after review:
+
+```bash
+az containerapp job update \
+  --name tubectl-prod-worker \
+  --resource-group tubectl-prod-rg \
+  --args=""
+```
+
+`BACKFILL_DAYS` only applies when a video has no cursor. To re-backfill an
+existing video, delete its cursor:
+
+```sql
+DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+```
+
+`MAX_PAGES` caps pages per run. When capped, the worker advances the cursor to
+the oldest processed comment so the next run continues from there.
 
 ### Manual deployment
 
@@ -335,7 +439,7 @@ and variables → Actions → Variables):
 | `TF_ENVIRONMENT` | Optional; defaults to `prod` |
 | `TF_SQL_DATABASE_NAME` | Optional; defaults to `tubectl` |
 | `MLFLOW_SERVER_URL` | Optional; defaults to the sandbox server |
-| `MLFLOW_EXPERIMENT_ID` | Optional; defaults to `0` |
+| `MLFLOW_EXPERIMENT_ID` | Optional; currently unused by the worker (trace tooling only) |
 
 Create a GitHub Environment named `prod` and require reviewers if you want a
 manual gate before `terraform apply`. The `environment:prod` federated
@@ -422,7 +526,11 @@ credentials.
 | OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |
 | Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
 | Job fails pulling the image | The GHCR package is private or the tag does not exist |
-| SQL login fails for the worker | `CREATE USER` was not run, or the identity has no database role |
+| SQL login fails with `Azure AD only authentication is enabled` | The worker is using the plain `sqlserver` driver, which ignores `fedauth`. Rebuild with the `azuread` connector |
+| SQL login fails with `<token-identified principal>` | The database user SID does not match the managed identity. Verify `sys.database_principals` and recreate the user if stale |
+| Worker finds no comments | No comments within `BACKFILL_DAYS`, or the cursor already points past them. Increase the window or delete the cursor |
+| Key Vault returns `404 SecretNotFound` | Create the missing secret; the worker requires `youtube-client-id`, `youtube-client-secret`, and `youtube-refresh-token` |
+| New videos do not appear | `registered_videos.yaml` is baked into the image. Commit the change, rebuild, and deploy |
 | `CREATE USER ... FROM EXTERNAL PROVIDER` fails | The connected identity is not the Entra admin for the server |
 | Key Vault 403 | Role assignment has not propagated, or the worker uses the wrong `AZURE_CLIENT_ID` |
 | Database unavailable at month end | Free vCore allowance exhausted with `AutoPause` behavior |

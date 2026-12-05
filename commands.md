@@ -9,7 +9,7 @@
 | `tubectl comment` | Operations with comments |
 | `tubectl ai` | Interact with LLMs (OpenAI) |
 | `tubectl bot` | YouTube automations powered by AI |
-| `tubectl worker` | Placeholder scheduled worker entrypoint |
+| `tubectl worker` | Scheduled Azure SQL worker (poll comments, reply) |
 | `tubectl trace` | Inspect traces recorded on the MLflow server |
 
 ## auth
