@@ -41,7 +41,7 @@ owner token. Use it to confirm which account a token belongs to.
 |---|---|---|
 | `get` | `--video-id` (req) | Video metadata (title, description, channel, date) |
 | `comments` | `--video-id` (req), `--max-results`, `--order` (`time`/`relevance`) | Comment threads (JSON). Default `--max-results`: 20 |
-| `get-transcript` | `--video-id` (req), `--language`, `--no-cache`, `--file` | Captions/transcript. Cached locally in SQLite; `--file` keeps them as `transcripts/<video-id>.txt` in the repo (repository as database). Default language: `en` |
+| `get-transcript` | `--video-id` (req), `--language`, `--no-cache` | Captions/transcript. Cached locally in SQLite. Default language: `en` |
 | `comment` | `--video-id` (req), `--text` (req) | Post a top-level comment on a video |
 
 ## comment

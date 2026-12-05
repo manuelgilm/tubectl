@@ -162,10 +162,10 @@ Fetch data from the YouTube Data API (requires authentication).
 |---|---|---|
 | `get` | `--video-id` | Video metadata (title, description, channel, published date) |
 | `comments` | `--video-id`, `--max-results` (default 20), `--order` (time/relevance) | Comment threads (JSON) |
-| `get-transcript` | `--video-id`, `--language` (default en), `--no-cache`, `--file` | Captions/transcript (cached locally) |
+| `get-transcript` | `--video-id`, `--language` (default en), `--no-cache` | Captions/transcript (cached locally) |
 | `comment` | `--video-id`, `--text`, `--auto-approve` | Post a top-level comment on a video |
 
-Transcripts are cached in the local SQLite database (`tubectl.db`). Pass `--no-cache` to skip the cache and always fetch from the API. Pass `--file` to use/store `transcripts/<video-id>.txt` in the repository instead (used by the CI workflow, where the repository acts as the database). Transcript downloads authenticate with the owner token when available (see the "Two tokens" section).
+Transcripts are cached in the local SQLite database (`tubectl.db`). Pass `--no-cache` to skip the cache and always fetch from the API. Transcript downloads authenticate with the owner token when available (see the "Two tokens" section).
 
 ### `tubectl comment`
 
@@ -417,37 +417,11 @@ tubectl video get --video-id dQw4w9WgXcQ > video.json
 ]
 ```
 
-## Legacy GitHub Actions auto-reply
+## Automation
 
-The repository still contains `.github/workflows/reply-to-comments.yml`, a
-legacy workflow that runs every 2 hours. The hosted Container Apps worker is the
-primary automation; this workflow is retained for comparison and older setups.
-
-The legacy workflow:
-
-1. **Builds** `tubectl` and restores a base64-encoded OAuth token from a secret.
-2. **Fetches comments** for each video in `registered_videos.yaml`.
-3. **Selects** comments published in the last 2 hours.
-4. **Generates replies** with `tubectl bot answer-comment --auto-approve`.
-5. **Writes** a per-run `pending.json` artifact.
-
-It does **not** persist reply history between runs. A rerun or a gap in the
-schedule can therefore miss or duplicate comments; the hosted worker avoids this
-with the `comments`, `reply_jobs`, and `cursors` tables in Azure SQL.
-
-Required secrets for the legacy workflow:
-
-| Secret | Description |
-|--------|-------------|
-| `YOUTUBE_CLIENT_ID` | YouTube OAuth client ID |
-| `YOUTUBE_CLIENT_SECRET` | YouTube OAuth client secret |
-| `OPENAI_API_KEY` | OpenAI API key for the AI bot (fallback when the MLflow gateway is unavailable) |
-| `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` | MLflow gateway credentials, when used |
-| `TUBECTL_TOKEN` | Base64-encoded OAuth token file saved by `tubectl auth youtube` |
-| `TUBECTL_OWNER_TOKEN` | Base64-encoded owner OAuth token (`~/.tubectl/auth/youtube.owner.json`) — used only for transcript downloads |
-
-The hosted worker does **not** use these GitHub secrets. It reads the same
-credentials from Key Vault under the names listed below.
+Comment replies are handled exclusively by the hosted Container Apps worker.
+There is no GitHub Actions reply workflow. See the `tubectl worker` section and
+[`infra/README.md`](infra/README.md) for the deployment and runtime flow.
 
 ## Two tokens
 
@@ -461,9 +435,8 @@ The automation uses two separate YouTube accounts:
   downloads must use it; with the wrong account they return HTTP 403. In the
   hosted worker it is the Key Vault secret `youtube-owner-refresh-token`.
 
-The legacy GitHub workflow stores these as `TUBECTL_TOKEN` and
-`TUBECTL_OWNER_TOKEN`. The hosted worker stores the full token JSON (or a bare
-refresh token) in Key Vault.
+The hosted worker stores the full token JSON (or a bare refresh token) in Key
+Vault.
 
 `get-transcript`, `answer-comment` (transcript context), and the worker's
 transcript step use the owner token when present. If it is missing, they fall
@@ -472,9 +445,7 @@ back to the default token and print a warning.
 To set it up:
 
 1. Run `tubectl auth youtube --owner` while logged in as the owner account.
-2. For the legacy workflow: `base64 -w0 ~/.tubectl/auth/youtube.owner.json`,
-   then add it as `TUBECTL_OWNER_TOKEN`.
-3. For the hosted worker, store the token file in Key Vault:
+2. For the hosted worker, store the token file in Key Vault:
 
    ```bash
    az keyvault secret set \
@@ -483,7 +454,7 @@ To set it up:
      --file ~/.tubectl/auth/youtube.owner.json
    ```
 
-4. Verify: `tubectl auth youtube whoami --owner` should print your videos'
+3. Verify: `tubectl auth youtube whoami --owner` should print your videos'
    channel.
 
 ## Makefile Targets
