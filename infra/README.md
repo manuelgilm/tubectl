@@ -455,6 +455,96 @@ transcripts(video_id, language) PRIMARY KEY
 `schema_migrations` is created by the Go migration runner, not by
 `0001_init.sql`.
 
+### Cursor semantics
+
+`cursors` is the worker's durable “how far have I read this video?” marker. It
+replaces the fixed time-window polling used by the legacy GitHub Action.
+
+| Column | Meaning |
+|---|---|
+| `scope` | Polling stream identifier. Today: `video:<video-id>` |
+| `last_published_at` | Timestamp of the last top-level comment processed |
+| `last_comment_id` | Tie-breaker for comments in the same second |
+| `updated_at` | Last time the cursor moved |
+
+The cursor is a tuple `(last_published_at, last_comment_id)`, not a YouTube page
+token. Page tokens expire; the tuple is stable.
+
+The stop test is:
+
+```text
+published_at > cursor.last_published_at
+OR
+(published_at = cursor.last_published_at
+ AND comment_id > cursor.last_comment_id)
+```
+
+The comment ID is only a tie-breaker. Timestamps are `datetime2(0)`, so several
+comments can share a second; without the ID the worker could skip one or process
+it forever.
+
+```mermaid
+flowchart TD
+    A[Start polling a video] --> B{Cursor exists?}
+
+    B -- No --> C[No previous progress<br/>cutoff = now - BACKFILL_DAYS]
+    B -- Yes --> D[Resume from stored cursor<br/>last_published_at + last_comment_id]
+
+    C --> E[commentThreads.list<br/>order=time, maxResults=100]
+    D --> E
+
+    E --> F{Thread newer than cursor<br/>and within cutoff?}
+
+    F -- No --> G[Stop paging]
+    F -- Yes --> H[Upsert comment<br/>and inline replies]
+
+    H --> I[Ensure reply_job<br/>for new top-level comment]
+    I --> J[Track newest and oldest<br/>processed comments]
+
+    J --> K{More pages and<br/>page below MAX_PAGES?}
+
+    K -- Yes --> E
+    K -- No --> L{Stopped by MAX_PAGES<br/>with another page available?}
+
+    L -- No --> M[Set cursor = newest processed]
+    L -- Yes --> N[Set cursor = oldest processed<br/>continuation pointer for next run]
+
+    G --> O[Poll complete]
+    M --> O
+    N --> O
+```
+
+| Situation | Cursor result |
+|---|---|
+| Pages exhausted naturally | Newest processed comment |
+| `MAX_PAGES` reached | Oldest processed comment, so the next run continues |
+| No comments inside the backfill window | No cursor row |
+| YouTube request fails | Cursor unchanged; retry next run |
+| Worker crashes after upserts | Cursor unchanged; reprocessing is idempotent |
+| Cursor deleted | Full scan from newest within `BACKFILL_DAYS` |
+
+`BACKFILL_DAYS` only applies when a video has no cursor. To re-backfill an
+existing video:
+
+```sql
+DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+```
+
+Deleting a cursor does not delete comments, transcripts, or reply history. The
+next poll starts at the newest comment and upserts by ID, so reprocessing is
+safe.
+
+If the worker reaches `MAX_PAGES`, the cursor points to the **oldest** processed
+comment rather than the newest. The next run reprocesses the overlap and
+continues further back; the cursor temporarily acts as a continuation pointer.
+
+The cursor tracks **top-level comment threads**, not every new reply on every
+old thread. `commentThreads.list?order=time` is ordered by the top-level
+comment time, so a new reply on an old thread may not appear near the top. The
+worker stores inline replies returned with each thread, but it does not
+independently poll old threads. Catching those later would require a
+channel-wide `allThreadsRelatedToChannelId` poll or a separate thread cursor.
+
 ### Dry run and backfill
 
 Generate drafts without posting:
@@ -476,15 +566,8 @@ az containerapp job update \
   --args=""
 ```
 
-`BACKFILL_DAYS` only applies when a video has no cursor. To re-backfill an
-existing video, delete its cursor:
-
-```sql
-DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
-```
-
-`MAX_PAGES` caps pages per run. When capped, the worker advances the cursor to
-the oldest processed comment so the next run continues from there.
+See [Cursor semantics](#cursor-semantics) above for backfill and `MAX_PAGES`
+behavior.
 
 ### Manual deployment
 

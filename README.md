@@ -267,7 +267,9 @@ videos, comments, transcripts, reply_jobs,
 reply_attempts, cursors, job_runs
 ```
 
-See the data model and execution diagram in [`infra/README.md`](infra/README.md).
+See the [worker execution flow](infra/README.md#worker-execution-flow),
+[data model](infra/README.md#data-model), and
+[cursor semantics](infra/README.md#cursor-semantics) in `infra/README.md`.
 
 `BACKFILL_DAYS` only applies when a video has no cursor. To re-backfill, delete
 the cursor:
