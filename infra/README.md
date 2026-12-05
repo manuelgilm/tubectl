@@ -680,6 +680,10 @@ Do not add a `pull_request` federated credential: fork PRs share that subject
 and would inherit deploy permissions. The workflow intentionally runs validation
 only for pull requests, with no Azure credentials.
 
+The hosted worker is the only comment-reply automation. There is no GitHub
+Actions reply workflow; the remaining workflows build the worker image, deploy
+infrastructure, and publish CLI releases.
+
 ## Cost and free-tier behavior
 
 - **Azure SQL free tier** pauses after 15 minutes idle, so each 30-minute run
