@@ -322,6 +322,139 @@ sequenceDiagram
     Note over W: Limits: BACKFILL_DAYS, MAX_PAGES, MAX_REPLIES_PER_RUN, MAX_REPLIES_PER_DAY
 ```
 
+### Data model
+
+```mermaid
+erDiagram
+    videos ||--o{ comments : has
+    videos ||--o{ transcripts : has
+    comments ||--o| reply_jobs : one_per_comment
+    comments ||--o{ reply_attempts : audits
+
+    videos {
+        varchar id PK
+        nvarchar title
+        nvarchar description
+        varchar channel_id
+        datetime2 published_at
+        varchar transcript_status
+        bit enabled
+        datetime2 registered_at
+        datetime2 updated_at
+    }
+
+    comments {
+        varchar id PK
+        varchar video_id FK
+        varchar parent_id
+        varchar author_channel_id
+        nvarchar author_name
+        nvarchar body
+        datetime2 published_at
+        datetime2 updated_at
+        bit is_ours
+        datetime2 discovered_at
+        datetime2 deleted_at
+    }
+
+    transcripts {
+        varchar video_id PK, FK
+        varchar language PK
+        nvarchar content
+        char content_sha256
+        varchar source
+        varchar track_kind
+        varchar caption_id
+        datetime2 fetched_at
+    }
+
+    reply_jobs {
+        varchar comment_id PK, FK
+        varchar state
+        nvarchar draft
+        varchar posted_id UK
+        datetime2 posted_at
+        varchar model
+        varchar prompt_ref
+        int attempts
+        datetime2 next_attempt_at
+        nvarchar last_error
+        datetime2 created_at
+        datetime2 updated_at
+    }
+
+    reply_attempts {
+        bigint id PK
+        varchar comment_id FK
+        int attempt_no
+        varchar state
+        varchar model
+        varchar prompt_ref
+        nvarchar prompt_text
+        nvarchar draft
+        nvarchar error_message
+        datetime2 created_at
+    }
+
+    cursors {
+        varchar scope PK
+        datetime2 last_published_at
+        varchar last_comment_id
+        datetime2 updated_at
+    }
+
+    job_runs {
+        bigint id PK
+        uniqueidentifier run_id UK
+        varchar job_name
+        datetime2 started_at
+        datetime2 finished_at
+        varchar status
+        int processed
+        int posted
+        int failed
+        nvarchar error_message
+    }
+
+    schema_migrations {
+        int version PK
+        nvarchar name
+        datetime2 applied_at
+    }
+```
+
+Relationship notes:
+
+- `videos` → `comments`: enforced FK on `comments.video_id`.
+- `videos` → `transcripts`: enforced FK with `ON DELETE CASCADE`.
+- `comments` → `reply_jobs`: `reply_jobs.comment_id` is both PK and FK, so at
+  most one automated reply job exists per comment.
+- `comments` → `reply_attempts`: audit history; multiple attempts per comment.
+- `comments.parent_id` is a logical self-reference, not a database FK. It is
+  null for top-level comments.
+- `reply_jobs.posted_id` is a YouTube comment ID, not a row in `comments`. It is
+  uniquely indexed when not null.
+- `cursors.scope` is `video:<video-id>` today and has no FK.
+- `job_runs` and `schema_migrations` are standalone.
+
+Indexes:
+
+```text
+comments(video_id, published_at DESC, id DESC)
+comments(parent_id)
+comments(author_channel_id)
+videos(enabled)
+reply_jobs(state)
+reply_jobs(posted_id) UNIQUE WHERE posted_id IS NOT NULL
+reply_attempts(comment_id, created_at DESC)
+job_runs(run_id) UNIQUE
+job_runs(started_at DESC)
+transcripts(video_id, language) PRIMARY KEY
+```
+
+`schema_migrations` is created by the Go migration runner, not by
+`0001_init.sql`.
+
 ### Dry run and backfill
 
 Generate drafts without posting:
