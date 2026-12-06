@@ -1,3 +1,5 @@
+# Videos the worker polls for new top-level comments.
+# Replace these with your own channel's video IDs when self-hosting.
 videos:
   - ITQioNZ_m_U
   - D5AOPaBOEVM
