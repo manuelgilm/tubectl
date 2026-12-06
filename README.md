@@ -429,8 +429,8 @@ There is no GitHub Actions reply workflow. See the `tubectl worker` section and
 
 ### Release workflow
 
-`.github/workflows/release.yaml` builds `tubectl` and creates a tag and GitHub
-Release on every push to `main`. It is independent of the hosted worker.
+`.github/workflows/release.yaml` builds `tubectl` and creates a GitHub Release
+when a `v*` tag is pushed. It is independent of the hosted worker.
 
 ## Two tokens
 
@@ -579,6 +579,35 @@ The active CLI and worker do not export traces. The old tracing implementation
 is archived under `archive/ml-tracing/`; `MLFLOW_TRACING_ENABLED` has no effect.
 `tubectl trace` only reads traces that another process has already recorded.
 
+## Open Core
+
+`tubectl` is open core:
+
+- **Public (this repository):** the CLI, core packages, single-tenant worker,
+  and documentation, licensed under Apache-2.0. You can self-host it for your
+  own channel.
+- **Cloud (separate, private):** the hosted multi-tenant service, managed
+  knowledge bases, approval inbox, analytics, integrations, and billing.
+
+| Capability | Self-hosted | Cloud |
+|---|---|---|
+| CLI and single-channel worker | Yes | Yes |
+| Local product-document context | Yes | Yes |
+| Multi-channel / multi-tenant | No | Yes |
+| Managed knowledge bases and retrieval | No | Yes |
+| Web approval inbox | No (CLI `--dry-run`) | Yes |
+| Analytics and conversion tracking | No | Yes |
+| Store integrations (Shopify, Gumroad, Stripe) | No | Yes |
+| Billing, SLA, and support | No | Yes |
+
+Contributions to the public core are welcome under the
+[Contributor License Agreement](CLA.md). See
+[CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+The "tubectl" name and logo are covered by the
+[trademark policy](TRADEMARK.md).
+
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for
+attribution.
