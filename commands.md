@@ -173,5 +173,6 @@ tubectl trace get tr-4bf92f3577b34da6a3ce929d0e0e4736
 | `OPENAI_API_KEY` | `tubectl ai` and `tubectl bot` fallback |
 | `MLFLOW_TRACKING_USERNAME` + `MLFLOW_TRACKING_PASSWORD` | MLflow gateway, `tubectl prompt`, `tubectl trace` |
 | `MLFLOW_SERVER_URL` | MLflow gateway / prompt / trace server |
+| `PROMPT_NAME` | Worker's MLflow prompt reference (for example `sama_bot_system_prompt@champion`) |
 | `SQL_SERVER`, `SQL_DATABASE`, `SQL_FEDAUTH` | `tubectl worker` |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `KEY_VAULT_URI` | hosted worker |

@@ -235,6 +235,11 @@ The worker syncs `registered_videos.yaml` (copied into the image), polls comment
 threads per video, stores comments, cursors, and transcripts in Azure SQL, and
 drafts and posts replies. Its schedule and limits live in `job.tf`.
 
+The worker loads its system prompt from the MLflow prompt registry using
+`PROMPT_NAME` (for example `sama_bot_system_prompt@champion`). If the MLflow
+server is unavailable or the prompt cannot be fetched, it falls back to the
+built-in prompt in `internal/prompting/bot.go`.
+
 Because the YAML is baked into the image, changing the video list requires a new
 image build and deployment; editing the file in the repository alone is not
 enough.
@@ -656,6 +661,7 @@ and variables → Actions → Variables):
 | `TF_SQL_DATABASE_NAME` | Optional; defaults to `tubectl` |
 | `MLFLOW_SERVER_URL` | Optional; defaults to the sandbox server |
 | `MLFLOW_EXPERIMENT_ID` | Optional; currently unused by the worker (trace tooling only) |
+| `PROMPT_NAME` | Optional; MLflow prompt reference, defaults to `sama_bot_system_prompt@champion` |
 
 Create a GitHub Environment named `prod` and require reviewers if you want a
 manual gate before `terraform apply`. The `environment:prod` federated

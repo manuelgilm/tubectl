@@ -70,6 +70,7 @@ env:
   TF_VAR_sql_database_name: ${{ vars.TF_SQL_DATABASE_NAME || 'tubectl' }}
   TF_VAR_mlflow_server_url: ${{ vars.MLFLOW_SERVER_URL || 'https://sandbox-mlflow.gilmanuel.com' }}
   TF_VAR_mlflow_experiment_id: ${{ vars.MLFLOW_EXPERIMENT_ID || '0' }}
+  TF_VAR_prompt_name: ${{ vars.PROMPT_NAME || 'sama_bot_system_prompt@champion' }}
 
 jobs:
   validate:
