@@ -324,7 +324,7 @@ Inspect traces recorded on the MLflow server. Reuses the same credentials as
 | Subcommand | Flags | Description |
 |---|---|---|
 | `get <traceID>` | `--trace-id` | Fetch a single trace (state, inputs/outputs previews, tags, per-span attributes and duration) |
-| `list` | `--experiment-id` (default `0`), `--max-results` (default 20, max 500) | List recent traces, newest first |
+| `list` | `--experiment-id` (default `0`), `--experiment` (name), `--max-results` (default 20, max 500) | List recent traces, newest first |
 
 The trace ID is the "request id" shown in the MLflow UI (e.g.
 `tr-4bf92f3577b34da6a3ce929d0e0e4736`):
@@ -351,7 +351,11 @@ the `tubectl trace` section above.
 
 ## Output Format
 
-All data-fetching commands return JSON to stdout. Status and warning messages go to stderr, so you can redirect JSON output to a file:
+Data-fetching commands such as `video get`, `video comments`, `comment get`,
+`registry list`, and `prompt list/get` return JSON to stdout. Command output
+that is inherently text — `get-transcript`, `ai complete`, `bot answer-comment`,
+`comment reply`, `worker`, and `trace` — is printed as text. Status and warning
+messages go to stderr, so you can redirect JSON output to a file:
 
 ```bash
 tubectl video get --video-id dQw4w9WgXcQ > video.json
@@ -422,6 +426,11 @@ tubectl video get --video-id dQw4w9WgXcQ > video.json
 Comment replies are handled exclusively by the hosted Container Apps worker.
 There is no GitHub Actions reply workflow. See the `tubectl worker` section and
 [`infra/README.md`](infra/README.md) for the deployment and runtime flow.
+
+### Release workflow
+
+`.github/workflows/release.yaml` builds `tubectl` and creates a tag and GitHub
+Release on every push to `main`. It is independent of the hosted worker.
 
 ## Two tokens
 
