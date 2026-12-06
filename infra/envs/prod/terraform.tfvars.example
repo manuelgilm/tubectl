@@ -32,6 +32,10 @@ worker_image = "ghcr.io/manuelgilm/tubectl-worker:latest"
 mlflow_server_url    = "https://sandbox-mlflow.gilmanuel.com"
 mlflow_experiment_id = "0"
 
+# MLflow prompt registry reference (name or name@alias). The worker falls back
+# to its built-in prompt if the MLflow server is unavailable.
+prompt_name = "sama_bot_system_prompt@champion"
+
 # Optional: your own Entra object ID, so you can set Key Vault secrets locally
 # when CI is the identity that applies Terraform.
 # operator_object_id = "00000000-0000-0000-0000-000000000000"

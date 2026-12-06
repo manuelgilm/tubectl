@@ -78,6 +78,10 @@ resource "azurerm_container_app_job" "worker" {
         value = "gpt-4o-mini"
       }
       env {
+        name  = "PROMPT_NAME"
+        value = var.prompt_name
+      }
+      env {
         name  = "BACKFILL_DAYS"
         value = "7"
       }

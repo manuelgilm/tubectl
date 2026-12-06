@@ -102,6 +102,12 @@ variable "mlflow_experiment_id" {
   default     = "0"
 }
 
+variable "prompt_name" {
+  description = "MLflow prompt reference for the worker, optionally as name@alias. If the MLflow server is unavailable, the worker falls back to its built-in prompt."
+  type        = string
+  default     = "sama_bot_system_prompt@champion"
+}
+
 variable "operator_object_id" {
   description = "Optional Entra object ID of a human operator who should be able to read and write Key Vault secrets."
   type        = string

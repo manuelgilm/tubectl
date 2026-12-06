@@ -293,9 +293,12 @@ those in `job.tf` if your channel receives more comments.
 
 Configuration is environment-driven: `SQL_SERVER`, `SQL_DATABASE`,
 `SQL_FEDAUTH`, `AZURE_CLIENT_ID`, `KEY_VAULT_URI`, `MLFLOW_SERVER_URL`,
-`WORKER_MODEL`, `BACKFILL_DAYS`, `MAX_PAGES`, `MAX_REPLIES_PER_RUN`,
-`MAX_REPLIES_PER_DAY`, `REGISTERED_VIDEOS_FILE`, and `TRANSCRIPT_LANGUAGE`.
-See `infra/README.md` for the deployment flow.
+`WORKER_MODEL`, `PROMPT_NAME`, `BACKFILL_DAYS`, `MAX_PAGES`,
+`MAX_REPLIES_PER_RUN`, `MAX_REPLIES_PER_DAY`, `REGISTERED_VIDEOS_FILE`, and
+`TRANSCRIPT_LANGUAGE`. `PROMPT_NAME` is an MLflow prompt reference such as
+`sama_bot_system_prompt@champion`; if the MLflow server is unavailable, the
+worker falls back to its built-in prompt. See `infra/README.md` for the
+deployment flow.
 
 The worker reads the following Key Vault secrets by name:
 
