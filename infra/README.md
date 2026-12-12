@@ -6,7 +6,7 @@ inside Azure's free allowances for a single-user deployment.
 ```text
 GitHub Actions ──OIDC──▶ Azure
                           ├── Resource group
-                          ├── Azure SQL (free tier, Entra-only auth)
+                          ├── Neon Postgres (external)
                           │     comments, replies, cursors, transcripts, job state
                           ├── Key Vault
                           │     YouTube + MLflow + OpenAI credentials
@@ -21,33 +21,24 @@ GitHub Actions ──OIDC──▶ Azure
 | Storage account + `tfstate` container | Terraform state | Pennies per month |
 | Entra app + GitHub OIDC federation | Keyless CI deploys | Free |
 | Application resource group | Holds the app resources | Free |
-| Azure SQL server + database | Messages, replies, transcripts, state | 100k vCore-s, 32 GB/month |
 | Key Vault | Runtime secrets | Pennies per 10k operations |
 | Log Analytics workspace | Job logs | Low volume |
 | Container Apps environment + job | Scheduled worker | Within the 180k vCPU-s grant |
 
 The region defaults to `eastus`. For this stack, regional price differences are
-negligible and the free grants are region-independent. Pick the region closest
-to you if latency to your local tooling matters more than a few cents.
+negligible. Pick the region closest to you if latency to your local tooling
+matters more than a few cents.
 
-Azure SQL is not available in every region for every subscription type. Some
-subscriptions get `ProvisioningDisabled` in `eastus`. Use `sql_location` to put
-SQL in an allowed region while the rest of the stack stays in `location`:
-
-```hcl
-location     = "eastus"
-sql_location = "centralus"
-```
-
-The free-tier SQL region is locked for the subscription after the first free
-database, and it cannot be changed later.
+Neon Postgres is created outside this module. Choose a Neon region close to the
+Container Apps environment (for example, `us-east-2` for `eastus`) and store the
+connection string in Key Vault as `database-url`.
 
 ## Layout
 
 ```text
 infra/
 ├── bootstrap/          # run once: state storage + GitHub identity
-└── envs/prod/          # SQL, Key Vault, Container Apps Job
+└── envs/prod/          # Key Vault, Container Apps Job
 ```
 
 Bootstrap keeps local state. It exists because the remote backend must exist
@@ -60,7 +51,7 @@ before `terraform init` can use it.
   assignments (`Owner` or `User Access Administrator` at subscription scope),
   and allowed to create Entra applications (or holding `Application
   Administrator`)
-- `sqlcmd` (go-sqlcmd) for the one-time database user creation
+- A Neon Postgres project and connection string
 - A container image published to a registry the job can pull anonymously, for
   example a public GHCR package
 
@@ -109,89 +100,34 @@ cd infra/envs/prod
 cp backend.hcl.example backend.hcl
 # fill in resource_group_name and storage_account_name from bootstrap
 cp terraform.tfvars.example terraform.tfvars
-# fill in resource_group_name, sql_admin_login, sql_admin_object_id, worker_image
+# fill in resource_group_name and worker_image
 terraform init -backend-config=backend.hcl
 terraform plan
 terraform apply
 ```
 
-`sql_admin_object_id` is your own Entra object ID (or an admin group):
+The worker connects to Neon Postgres; create the database outside this
+module. Store the Neon connection string in Key Vault as `database-url`
+(see section 4).
+
+## 3. Create the Postgres database
+
+The worker uses Neon Postgres. Create a Neon project and
+database, then store its connection string in Key Vault as `database-url`
+(section 4).
+
+Migrations run from the worker at startup. Set `database-url` in section 4,
+then use the job to apply the schema once:
 
 ```bash
-az ad signed-in-user show --query id -o tsv
-```
-
-The SQL server is configured with **Entra-only authentication**. No SQL
-password exists anywhere.
-
-If Azure SQL is restricted in your `location`, set `sql_location` in
-`terraform.tfvars` to an allowed region:
-
-```hcl
-location     = "eastus"
-sql_location = "centralus"
-```
-
-`sql_location` only affects the SQL server and database. Key Vault and
-Container Apps stay in `location`.
-
-If a previous failed apply left the generated SQL server name reserved in
-another region, set `sql_server_name` to a new globally unique name:
-
-```hcl
-sql_server_name = "tubectl-prod-sql-br1"
-```
-
-The name must be 3–63 lowercase letters, numbers, or hyphens, and must start
-and end with a letter or number.
-
-## 3. Create the database user for the worker
-
-The worker connects with its user-assigned managed identity. Grant it access
-once, as the Entra admin.
-
-The SQL firewall only admits Azure-internal traffic by default. If you run
-`sqlcmd` from your laptop, add your current IP temporarily:
-
-```bash
-MY_IP=$(curl -s https://api.ipify.org)
-az sql server firewall-rule create \
+az containerapp job start \
+  --name "$(terraform output -raw worker_job_name)" \
   --resource-group "$(terraform output -raw resource_group_name)" \
-  --server "$(terraform output -raw sql_server_name)" \
-  --name operator-temp \
-  --start-ip-address "$MY_IP" --end-ip-address "$MY_IP"
+  --args="--migrate-only"
 ```
 
-Alternatively run the statement from Azure Cloud Shell, which is covered by the
-Azure-services firewall rule. Remove the temporary rule when finished.
-
-```bash
-SQL_SERVER=$(terraform output -raw sql_server_fqdn)
-DB=$(terraform output -raw sql_database_name)
-IDENTITY=$(terraform output -raw worker_identity_name)
-
-sqlcmd -S "$SQL_SERVER" -d "$DB" --authentication-method ActiveDirectoryAzCli -Q "
-CREATE USER [$IDENTITY] FROM EXTERNAL PROVIDER;
-ALTER ROLE db_datareader ADD MEMBER [$IDENTITY];
-ALTER ROLE db_datawriter ADD MEMBER [$IDENTITY];
-ALTER ROLE db_ddladmin   ADD MEMBER [$IDENTITY];
-"
-```
-
-`db_ddladmin` is included because the worker runs schema migrations at startup
-for now. Once migrations move to a separate job, remove it and keep only
-`db_datareader`/`db_datawriter` for the worker.
-
-If the command fails with a token error, sign in again with `az login` and
-retry. Role assignments and the Entra user can take a few minutes to propagate.
-
-The database is created empty. The worker owns the schema through its
-migrations; there is intentionally no duplicated `schema.sql` here to drift
-from the Go migration code.
-
-Migrations are expected to run from the worker at startup under a database
-lease. If you later split migrations into their own job, the same identity is
-sufficient.
+Use a direct (non-pooled) Neon connection for migrations if your provider
+distinguishes pooled and direct endpoints.
 
 ## 4. Set secrets
 
@@ -224,13 +160,11 @@ plan to add write-back.
 
 ## 5. Worker image
 
-Pushing a Go change, a migration change, or a `registered_videos.yaml` change
-to `main` runs `.github/workflows/worker-image.yml`:
-
-1. `go test ./...` and `go vet ./...`
-2. Builds the root `Dockerfile`
-3. Pushes `ghcr.io/<owner>/tubectl-worker:sha-<full-sha>` and `:latest`
-4. Smoke-tests the image on pull requests (build only, no push)
+The worker image pipeline runs on pushes to `main` and `dev` and on pull
+requests. `ci.yml` and `security.yml` run in parallel; the `Build image` job
+runs only on `main`, after both succeed and when worker paths changed. It
+builds the root `Dockerfile` and pushes
+`ghcr.io/<owner>/tubectl-worker:sha-<full-sha>` and `:latest`.
 
 The worker syncs `registered_videos.yaml` (copied into the image), polls comment
 threads per video, stores comments, cursors, and transcripts in Postgres, and
@@ -273,7 +207,7 @@ sequenceDiagram
     participant W as Worker
     participant KV as Key Vault
     participant G as Google OAuth
-    participant DB as Azure SQL
+    participant DB as Neon Postgres
     participant YT as YouTube API
     participant AI as MLflow gateway or OpenAI
     participant LOG as Log Analytics
@@ -285,8 +219,8 @@ sequenceDiagram
     G-->>W: Access tokens
     W->>YT: channels.list(mine=true)
     YT-->>W: Bot channel ID
-    W->>DB: Connect via Azure AD connector (managed identity)
-    W->>DB: Run migrations under sp_getapplock
+    W->>DB: Connect with DATABASE_URL
+    W->>DB: Run migrations under pg_advisory_xact_lock
     W->>DB: Start job_run
     W->>W: Read /registered_videos.yaml
     W->>DB: Upsert videos, disable removed ones
@@ -339,14 +273,14 @@ erDiagram
 
     videos {
         varchar id PK
-        nvarchar title
-        nvarchar description
+        text title
+        text description
         varchar channel_id
-        datetime2 published_at
+        timestamptz published_at
         varchar transcript_status
-        bit enabled
-        datetime2 registered_at
-        datetime2 updated_at
+        boolean enabled
+        timestamptz registered_at
+        timestamptz updated_at
     }
 
     comments {
@@ -354,39 +288,39 @@ erDiagram
         varchar video_id FK
         varchar parent_id
         varchar author_channel_id
-        nvarchar author_name
-        nvarchar body
-        datetime2 published_at
-        datetime2 updated_at
-        bit is_ours
-        datetime2 discovered_at
-        datetime2 deleted_at
+        text author_name
+        text body
+        timestamptz published_at
+        timestamptz updated_at
+        boolean is_ours
+        timestamptz discovered_at
+        timestamptz deleted_at
     }
 
     transcripts {
         varchar video_id PK, FK
         varchar language PK
-        nvarchar content
+        text content
         char content_sha256
         varchar source
         varchar track_kind
         varchar caption_id
-        datetime2 fetched_at
+        timestamptz fetched_at
     }
 
     reply_jobs {
         varchar comment_id PK, FK
         varchar state
-        nvarchar draft
+        text draft
         varchar posted_id UK
-        datetime2 posted_at
+        timestamptz posted_at
         varchar model
         varchar prompt_ref
         int attempts
-        datetime2 next_attempt_at
-        nvarchar last_error
-        datetime2 created_at
-        datetime2 updated_at
+        timestamptz next_attempt_at
+        text last_error
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     reply_attempts {
@@ -396,36 +330,36 @@ erDiagram
         varchar state
         varchar model
         varchar prompt_ref
-        nvarchar prompt_text
-        nvarchar draft
-        nvarchar error_message
-        datetime2 created_at
+        text prompt_text
+        text draft
+        text error_message
+        timestamptz created_at
     }
 
     cursors {
         varchar scope PK
-        datetime2 last_published_at
+        timestamptz last_published_at
         varchar last_comment_id
-        datetime2 updated_at
+        timestamptz updated_at
     }
 
     job_runs {
         bigint id PK
-        uniqueidentifier run_id UK
+        uuid run_id UK
         varchar job_name
-        datetime2 started_at
-        datetime2 finished_at
+        timestamptz started_at
+        timestamptz finished_at
         varchar status
         int processed
         int posted
         int failed
-        nvarchar error_message
+        text error_message
     }
 
     schema_migrations {
         int version PK
-        nvarchar name
-        datetime2 applied_at
+        text name
+        timestamptz applied_at
     }
 ```
 
@@ -485,7 +419,7 @@ OR
  AND comment_id > cursor.last_comment_id)
 ```
 
-The comment ID is only a tie-breaker. Timestamps are `datetime2(0)`, so several
+The comment ID is only a tie-breaker. Timestamps are `timestamptz`, so several
 comments can share a second; without the ID the worker could skip one or process
 it forever.
 
@@ -651,15 +585,10 @@ and variables → Actions → Variables):
 | `TF_STATE_RESOURCE_GROUP` | `terraform output -raw state_resource_group_name` |
 | `TF_STATE_STORAGE_ACCOUNT` | `terraform output -raw state_storage_account_name` |
 | `TF_APP_RESOURCE_GROUP` | `terraform output -raw app_resource_group_name` |
-| `TF_SQL_ADMIN_LOGIN` | Entra admin display name used in `terraform.tfvars` |
-| `TF_SQL_ADMIN_OBJECT_ID` | Entra admin object ID used in `terraform.tfvars` |
 | `TF_LOCATION` | Optional; defaults to `eastus` |
-| `TF_SQL_LOCATION` | Optional; SQL region when `TF_LOCATION` is restricted (for example `centralus`) |
-| `TF_SQL_SERVER_NAME` | Optional; explicit globally unique SQL server name when a previous name is stuck |
 | `WORKER_IMAGE` | Optional; defaults to `ghcr.io/manuelgilm/tubectl-worker:latest` |
 | `TF_NAME_PREFIX` | Optional; defaults to `tubectl` |
 | `TF_ENVIRONMENT` | Optional; defaults to `prod` |
-| `TF_SQL_DATABASE_NAME` | Optional; defaults to `tubectl` |
 | `MLFLOW_SERVER_URL` | Optional; defaults to the sandbox server |
 | `MLFLOW_EXPERIMENT_ID` | Optional; currently unused by the worker (trace tooling only) |
 | `PROMPT_NAME` | Optional; MLflow prompt reference, defaults to `sama_bot_system_prompt@champion` |
@@ -693,17 +622,15 @@ infrastructure, and publish CLI releases.
 
 ## Cost and free-tier behavior
 
-- **Azure SQL free tier** pauses after 15 minutes idle, so each 30-minute run
-  pays a short resume cost. It also pauses when the monthly 100k vCore-second
-  allowance is exhausted; with `AutoPause`, the database is unavailable until
-  the next calendar month. Add an alert on the `Free amount remaining` metric.
-- The free tier has no SLA and cannot be enabled on an existing database.
+- **Neon Postgres**: the free plan is sufficient for this workload. Monitor
+  compute hours, storage, and connection limits; move to a paid plan when
+  needed.
 - **Container Apps Job**: 0.25 vCPU and 0.5 GiB for roughly 2–5 minutes per run,
   48 times a day, stays well inside the monthly free grant.
 - **Key Vault**: billed per operation; this workload is negligible.
 
 There is intentionally no application storage account in v1. Transcripts are
-small text and live in Azure SQL; raw API payloads are not retained. The only
+small text and live in Postgres; raw API payloads are not retained. The only
 storage account is the Terraform state account created by bootstrap.
 
 ## Security notes
@@ -718,23 +645,20 @@ storage account is the Terraform state account created by bootstrap.
   trusted actions; fork PRs run only the validation job.
 - Do not add a `pull_request` federated credential without a separate read-only
   identity; fork PRs can otherwise inherit deploy permissions.
-- SQL uses Entra-only authentication. The Terraform state account has shared
-  key access disabled and the backend uses Entra ID. There is no application
-  storage account in v1.
-- The SQL firewall allows Azure-internal traffic via the special `0.0.0.0`
-  rule. Move to a private endpoint before exposing this beyond a prototype.
+- The Terraform state account has shared key access disabled and the backend
+  uses Entra ID. There is no application storage account in v1.
+- The Postgres connection string is stored in Key Vault as `database-url`.
+  Neon enforces TLS; rotate it if the credential is exposed.
 - Key Vault has purge protection enabled. Deleting the vault leaves it
   recoverable for the soft-delete window.
 
 ## Teardown
 
-`prevent_destroy` is set on the state account, SQL server, database, and Key
-Vault. Removing them requires editing those lifecycles or removing them from
-state first. For example, from `infra/envs/prod`:
+`prevent_destroy` is set on the state account and Key Vault. Removing them
+requires editing those lifecycles or removing them from state first. For
+example, from `infra/envs/prod`:
 
 ```bash
-terraform state rm azapi_resource.database
-terraform state rm azurerm_mssql_server.this
 terraform state rm azurerm_key_vault.this
 ```
 
@@ -748,16 +672,12 @@ credentials.
 | Symptom | Likely cause |
 |---|---|
 | `terraform init` cannot access state | The identity lacks `Storage Blob Data Contributor` on the state account, or `backend.hcl` is wrong |
-| SQL apply fails with `ProvisioningDisabled` | Azure SQL is restricted in `location`. Set `sql_location` to an allowed region such as `centralus` or `brazilsouth` |
-| SQL apply fails with `InvalidResourceLocation` | A failed server with the same name exists in another region. Set `sql_server_name` to a new globally unique name, or delete the old server |
 | OIDC login fails with `AADSTS700213` | The federated credential subject does not match the token claim. Copy the `sub` value from the run log and update the credential; also check whether the repository uses GitHub's immutable subject format |
 | Job never runs | Cron has six fields; the provider accepts it silently. Use `*/30 * * * *` |
 | Job fails pulling the image | The GHCR package is private or the tag does not exist |
-| SQL login fails with `Azure AD only authentication is enabled` | The worker is using the plain `sqlserver` driver, which ignores `fedauth`. Rebuild with the `azuread` connector |
-| SQL login fails with `<token-identified principal>` | The database user SID does not match the managed identity. Verify `sys.database_principals` and recreate the user if stale |
+| Postgres connection fails | `database-url` is missing or the Neon project is paused; check the Key Vault secret and the Neon console |
+| Worker migrations fail | Use the direct Neon connection for `--migrate-only` |
 | Worker finds no comments | No comments within `BACKFILL_DAYS`, or the cursor already points past them. Increase the window or delete the cursor |
-| Key Vault returns `404 SecretNotFound` | Create the missing secret; the worker requires `youtube-client-id`, `youtube-client-secret`, and `youtube-refresh-token` |
+| Key Vault returns `404 SecretNotFound` | Create the missing secret; the worker requires `database-url`, `youtube-client-id`, `youtube-client-secret`, and `youtube-refresh-token` |
 | New videos do not appear | `registered_videos.yaml` is baked into the image. Commit the change, rebuild, and deploy |
-| `CREATE USER ... FROM EXTERNAL PROVIDER` fails | The connected identity is not the Entra admin for the server |
 | Key Vault 403 | Role assignment has not propagated, or the worker uses the wrong `AZURE_CLIENT_ID` |
-| Database unavailable at month end | Free vCore allowance exhausted with `AutoPause` behavior |
