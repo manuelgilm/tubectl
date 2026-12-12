@@ -3,7 +3,7 @@
 CLI and hosted worker for YouTube comment management and AI-powered
 automations. `tubectl` fetches video metadata, transcripts, and comments from
 the YouTube Data API. The CLI caches them locally; the hosted worker stores
-them in Azure SQL and runs on a Container Apps Job every 30 minutes. Replies are
+them in Postgres (Neon) and runs on a Container Apps Job every 30 minutes. Replies are
 generated through the MLflow gateway with an OpenAI fallback.
 
 The CLI can be used interactively for diagnostics, while the worker handles
@@ -85,7 +85,7 @@ tubectl bot answer-comment --video-id dQw4w9WgXcQ --comment-id Ug... --auto-appr
 
 The repository also includes a hosted worker that runs every 30 minutes in a
 Container Apps Job. It stores videos, comments, transcripts, cursors, reply
-jobs, and job runs in Azure SQL, and reads its credentials from Key Vault.
+jobs, and job runs in Postgres, and reads its credentials from Key Vault.
 
 Its video list is baked into the container image from
 `registered_videos.yaml`. Changing the list requires rebuilding and redeploying
@@ -107,7 +107,7 @@ the `tubectl worker` section below for the runtime behavior.
 Created on first use with `tubectl init`.
 
 The hosted worker does not use `~/.tubectl`; it stores application state in
-Azure SQL and credentials in Key Vault.
+Postgres and credentials in Key Vault.
 
 ## Command Reference
 
@@ -226,7 +226,7 @@ Use with `--prompt-file path/to/prompt.yaml`.
 
 ### `tubectl worker`
 
-Runs one scheduled worker cycle against Azure SQL:
+Runs one scheduled worker cycle against Postgres:
 
 ```bash
 tubectl worker
@@ -234,8 +234,8 @@ tubectl worker
 
 The cycle:
 
-1. Opens Azure SQL with the worker's managed identity, runs embedded migrations
-   under an application lock, and starts a `job_runs` row.
+1. Connects to Postgres with `DATABASE_URL`, runs embedded migrations under a
+   transaction-scoped advisory lock, and starts a `job_runs` row.
 2. Loads secrets from Key Vault and refreshes the bot and owner YouTube tokens.
 3. Syncs the video list from `registered_videos.yaml`, which is baked into the
    container image.
@@ -490,47 +490,6 @@ If you see errors about missing config or database files, run `tubectl init` fir
 ### OAuth token expired
 
 `tubectl` automatically refreshes expired tokens when making API calls, but the refresh requires `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` to be set in the environment. If refresh fails, re-authenticate with `tubectl auth youtube --force`.
-
-### Hosted worker cannot log in to Azure SQL
-
-> **Note:** the worker now uses Postgres. This section is retained only for the
-> legacy Azure SQL deployment and will be removed with the SQL infrastructure.
-
-If the error is:
-
-```text
-Login failed for user '...'.
-Reason: Azure Active Directory only authentication is enabled.
-```
-
-the client is attempting SQL authentication instead of sending an Entra token.
-The worker must use the `azuread` connector with
-`fedauth=ActiveDirectoryManagedIdentity`; the plain `sqlserver` driver ignores
-`fedauth`. Rebuild the worker image with the current code.
-
-If the error is:
-
-```text
-Login failed for user '<token-identified principal>'.
-```
-
-the token is being sent but no database user matches it. Verify the user in the
-`tubectl` database:
-
-```sql
-SELECT name, type_desc, CONVERT(varchar(85), sid, 1) AS sid
-FROM sys.database_principals
-WHERE name = 'tubectl-prod-worker-id';
-```
-
-Recreate it as the Entra admin if needed:
-
-```sql
-CREATE USER [tubectl-prod-worker-id] FROM EXTERNAL PROVIDER;
-ALTER ROLE db_datareader ADD MEMBER [tubectl-prod-worker-id];
-ALTER ROLE db_datawriter ADD MEMBER [tubectl-prod-worker-id];
-ALTER ROLE db_ddladmin   ADD MEMBER [tubectl-prod-worker-id];
-```
 
 ### Worker finds no comments
 
