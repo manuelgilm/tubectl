@@ -211,17 +211,17 @@ func ResolvePromptFromFile(promptFile, commentText, transcriptText string) (stri
 func ResolvePromptFromMLflowRegistry(cmd *cobra.Command, promptName, commentText, transcriptText string) (string, error) {
 	mlflowClient, err := loadMlflowClient()
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow client unavailable (%v), falling back to default prompt\n", err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow client unavailable (%v), falling back to default prompt\n", err)
 		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
 	}
 	registered, err := mlflowClient.GetPromptRef(cmd.Context(), promptName)
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q fetch failed (%v), falling back to default prompt\n", promptName, err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q fetch failed (%v), falling back to default prompt\n", promptName, err)
 		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
 	}
 	template := registered.PromptText()
 	if template == "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q has no prompt text, falling back to default prompt\n", promptName)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q has no prompt text, falling back to default prompt\n", promptName)
 		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
 	}
 	rendered := renderTemplate(template, commentText, transcriptText)
@@ -231,7 +231,7 @@ func ResolvePromptFromMLflowRegistry(cmd *cobra.Command, promptName, commentText
 func resolveBotPrompt(cmd *cobra.Command, w io.Writer, commentText, transcriptText string) (string, error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		fmt.Fprintf(w, "Warning: could not load config: %v\n", err)
+		_, _ = fmt.Fprintf(w, "Warning: could not load config: %v\n", err)
 		return tryLocalPrompt(Config{}, commentText, transcriptText)
 	}
 
@@ -242,15 +242,15 @@ func resolveBotPrompt(cmd *cobra.Command, w io.Writer, commentText, transcriptTe
 
 	mlflowClient, err := loadMlflowClient()
 	if err != nil {
-		fmt.Fprintf(w, "Warning: MLflow client unavailable (%v), falling back to local prompt\n", err)
+		_, _ = fmt.Fprintf(w, "Warning: MLflow client unavailable (%v), falling back to local prompt\n", err)
 	} else {
 		registered, err := mlflowClient.GetPromptRef(cmd.Context(), modelName)
 		if err != nil {
-			fmt.Fprintf(w, "Warning: MLflow prompt %q fetch failed (%v), falling back to local prompt\n", modelName, err)
+			_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q fetch failed (%v), falling back to local prompt\n", modelName, err)
 		} else {
 			template := registered.PromptText()
 			if template == "" {
-				fmt.Fprintf(w, "Warning: MLflow prompt %q has empty text, falling back to local prompt\n", modelName)
+				_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q has empty text, falling back to local prompt\n", modelName)
 			} else {
 				rendered := renderTemplate(template, commentText, transcriptText)
 				return rendered, nil
@@ -327,7 +327,7 @@ func GenerateAnswer(cmd *cobra.Command, resolvedTemplate, model string) (string,
 	if !ai.IsGatewayFallbackError(err) {
 		return "", fmt.Errorf("AI completion failed: %w", err)
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow gateway unavailable (%v), falling back to OpenAI\n", err)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow gateway unavailable (%v), falling back to OpenAI\n", err)
 	openaiClient, oerr := newOpenAIClient(model)
 	if oerr != nil {
 		return "", fmt.Errorf("AI completion failed: %w", oerr)
@@ -341,9 +341,9 @@ func GenerateAnswer(cmd *cobra.Command, resolvedTemplate, model string) (string,
 
 func replyComment(cmd *cobra.Command, commentID, reply string, autoApprove bool) error {
 
-	fmt.Fprintf(cmd.ErrOrStderr(), "Generated reply:\n---\n%s\n---\n", reply)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Generated reply:\n---\n%s\n---\n", reply)
 	if !autoApprove {
-		fmt.Fprint(cmd.ErrOrStderr(), "Post this reply? [y/N]: ")
+		_, _ = fmt.Fprint(cmd.ErrOrStderr(), "Post this reply? [y/N]: ")
 		var confirm string
 		if _, err := fmt.Scanln(&confirm); err != nil {
 			return fmt.Errorf("reading confirmation (use --auto-approve in non-interactive mode): %w", err)
@@ -361,7 +361,7 @@ func replyComment(cmd *cobra.Command, commentID, reply string, autoApprove bool)
 	if err != nil {
 		return fmt.Errorf("posting reply: %w", err)
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "Reply posted (ID: %s)\n", posted.ID)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Reply posted (ID: %s)\n", posted.ID)
 	fmt.Println(reply)
 	return nil
 }

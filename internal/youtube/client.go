@@ -78,7 +78,7 @@ func (c *Client) get(ctx context.Context, path string, params map[string]string,
 	if err != nil {
 		return fmt.Errorf("executing request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return youtubeAPIError(resp)
@@ -108,7 +108,7 @@ func (c *Client) delete(ctx context.Context, path string, params map[string]stri
 	if err != nil {
 		return fmt.Errorf("executing request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return youtubeAPIError(resp)
@@ -145,7 +145,7 @@ func (c *Client) post(ctx context.Context, path string, params map[string]string
 	if err != nil {
 		return fmt.Errorf("executing request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return youtubeAPIError(resp)
@@ -357,7 +357,7 @@ func (c *Client) downloadCaption(ctx context.Context, captionID string) ([]byte,
 	if err != nil {
 		return nil, fmt.Errorf("caption download request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -417,7 +417,7 @@ func (c *Client) playerCaptionTracks(ctx context.Context, videoID string) ([]pla
 	if err != nil {
 		return nil, fmt.Errorf("fetching watch page: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -439,7 +439,7 @@ func (c *Client) fetchSignedTranscript(ctx context.Context, videoID string, trac
 	if err != nil {
 		return nil, fmt.Errorf("timedtext request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -484,7 +484,7 @@ func (c *Client) fetchNaiveTimedText(ctx context.Context, videoID, language stri
 	if err != nil {
 		return nil, fmt.Errorf("timedtext request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

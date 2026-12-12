@@ -62,7 +62,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := postgres.Migrate(ctx, secrets.DatabaseURL); err != nil {
 		return err

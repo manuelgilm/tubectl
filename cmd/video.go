@@ -68,7 +68,7 @@ Use --no-cache to bypass the cache and fetch fresh data.`,
 		if err != nil {
 			return err
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 		trepo := storage.NewTranscriptRepo(db)
 
 		if !getTranscriptArgs.noCache {
@@ -81,7 +81,7 @@ Use --no-cache to bypass the cache and fetch fresh data.`,
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "Using Cached Transcript (language: %s, kind: %s)\n\n",
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Using Cached Transcript (language: %s, kind: %s)\n\n",
 					t.Language, t.TrackKind)
 				printTranscript(t)
 				return nil
@@ -92,7 +92,7 @@ Use --no-cache to bypass the cache and fetch fresh data.`,
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.ErrOrStderr(), "Fetching transcript from YouTube API...")
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Fetching transcript from YouTube API...")
 		transcript, err := client.DownloadTranscript(cmd.Context(), getTranscriptArgs.videoID, getTranscriptArgs.language)
 		if err != nil {
 			return err
@@ -103,9 +103,9 @@ Use --no-cache to bypass the cache and fetch fresh data.`,
 			return err
 		}
 		if err := trepo.Save(cmd.Context(), st); err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not cache transcript: %v\n", err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not cache transcript: %v\n", err)
 		} else {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Transcript cached to local database\n\n")
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Transcript cached to local database\n\n")
 		}
 
 		printTranscript(transcript)
@@ -168,25 +168,25 @@ func init() {
 	rootCmd.AddCommand(videoCmd)
 	videoCmd.AddCommand(getVideoCmd)
 	getVideoCmd.Flags().StringVar(&getVideoArgs.videoID, "video-id", "", "YouTube Video ID")
-	getVideoCmd.MarkFlagRequired("video-id")
+	_ = getVideoCmd.MarkFlagRequired("video-id")
 
 	videoCmd.AddCommand(getCommentsCmd)
 	getCommentsCmd.Flags().StringVar(&getCommentsArgs.videoID, "video-id", "", "YouTube Video ID")
-	getCommentsCmd.MarkFlagRequired("video-id")
+	_ = getCommentsCmd.MarkFlagRequired("video-id")
 	getCommentsCmd.Flags().IntVar(&getCommentsArgs.maxResults, "max-results", 20, "Max numbers of comments")
 	getCommentsCmd.Flags().StringVar(&getCommentsArgs.order, "order", "time", "Comments order")
 
 	videoCmd.AddCommand(getTranscriptCmd)
 	getTranscriptCmd.Flags().StringVar(&getTranscriptArgs.videoID, "video-id", "", "YouTube Video ID")
-	getTranscriptCmd.MarkFlagRequired("video-id")
+	_ = getTranscriptCmd.MarkFlagRequired("video-id")
 	getTranscriptCmd.Flags().StringVar(&getTranscriptArgs.language, "language", "en", "Preferred caption language (e.g. en, es). Defaults to 'en'.")
 	getTranscriptCmd.Flags().BoolVar(&getTranscriptArgs.noCache, "no-cache", false, "Skip the local cache and always fetch from the API")
 
 	videoCmd.AddCommand(postCommentCmd)
 	postCommentCmd.Flags().StringVar(&postCommentArgs.videoID, "video-id", "", "YouTube Video ID")
-	postCommentCmd.MarkFlagRequired("video-id")
+	_ = postCommentCmd.MarkFlagRequired("video-id")
 	postCommentCmd.Flags().StringVar(&postCommentArgs.text, "text", "", "Comment content")
-	postCommentCmd.MarkFlagRequired("text")
+	_ = postCommentCmd.MarkFlagRequired("text")
 	postCommentCmd.Flags().BoolVar(&postCommentArgs.autoApprove, "auto-approve", false, "Skip confirmation prompt and post directly")
 }
 
@@ -248,7 +248,7 @@ func GetTranscriptText(cmd *cobra.Command, videoID, language string) (string, er
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// 1) Local SQLite cache is the source of truth when working locally.
 	repo := storage.NewTranscriptRepo(db)
@@ -267,7 +267,7 @@ func GetTranscriptText(cmd *cobra.Command, videoID, language string) (string, er
 	}
 	t, err := client.DownloadTranscript(cmd.Context(), videoID, language)
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: transcript not available: %v\n", err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: transcript not available: %v\n", err)
 		return "", nil
 	}
 	st, err = transcriptToStored(t)
@@ -275,7 +275,7 @@ func GetTranscriptText(cmd *cobra.Command, videoID, language string) (string, er
 		return "", err
 	}
 	if saveErr := repo.Save(cmd.Context(), st); saveErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not cache transcript: %v\n", saveErr)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not cache transcript: %v\n", saveErr)
 	}
 	return st.Content, nil
 }

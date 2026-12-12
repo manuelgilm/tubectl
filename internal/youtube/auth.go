@@ -48,7 +48,7 @@ func (p *YouTubeProvider) Login(ctx context.Context, opts internal.Options) erro
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	// no valid token - do full OAuth flow
 	p.config = config // To use later
 
@@ -74,11 +74,11 @@ func (p *YouTubeProvider) Login(ctx context.Context, opts internal.Options) erro
 			return
 		}
 		codeCh <- code
-		fmt.Fprint(w, "Success!")
+		_, _ = fmt.Fprint(w, "Success!")
 	})
 
 	srv := &http.Server{Handler: mux}
-	go srv.Serve(listener)
+	go func() { _ = srv.Serve(listener) }()
 
 	authURL := config.AuthCodeURL(state)
 	fmt.Println("Open this URL in your browser:", authURL)
@@ -86,13 +86,13 @@ func (p *YouTubeProvider) Login(ctx context.Context, opts internal.Options) erro
 	select {
 	case code := <-codeCh:
 		token, err := config.Exchange(ctx, code)
-		srv.Shutdown(ctx)
+		_ = srv.Shutdown(ctx)
 		if err != nil {
 			return fmt.Errorf("token exchange: %w", err)
 		}
 		return SaveToken(p.tokenPath, tokenFromOAuth2(token))
 	case <-ctx.Done():
-		srv.Shutdown(ctx)
+		_ = srv.Shutdown(ctx)
 		return ctx.Err()
 	}
 

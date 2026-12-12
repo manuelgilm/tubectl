@@ -63,7 +63,7 @@ func Open(ctx context.Context, cfg Config) (*sql.DB, error) {
 	pingCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	if err := db.PingContext(pingCtx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("ping sql server: %w", err)
 	}
 	return db, nil

@@ -28,7 +28,7 @@ func TestIsAllDigits(t *testing.T) {
 func TestResolveExperimentID(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"experiments": [
+		_, _ = w.Write([]byte(`{"experiments": [
 			{"id": "0", "name": "Default"},
 			{"id": "7", "name": "gateway/chat"}
 		]}`))

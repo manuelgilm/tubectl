@@ -30,7 +30,7 @@ var registryUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := storage.NewVideoRepo(db)
 		v, err := repo.Update(cmd.Context(), regUpdateArgs.videoID, regUpdateArgs.title)
@@ -52,7 +52,7 @@ var registryDeleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := storage.NewVideoRepo(db)
 		ok, err := repo.Delete(cmd.Context(), regDeleteArgs.videoID)
@@ -74,7 +74,7 @@ var registryListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := storage.NewVideoRepo(db)
 		vs, err := repo.List(cmd.Context())
@@ -98,7 +98,7 @@ var registryAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := storage.NewVideoRepo(db)
 		v := storage.Video{
@@ -123,18 +123,18 @@ func init() {
 	rootCmd.AddCommand(registryCmd)
 	registryCmd.AddCommand(registryAddCmd)
 	registryAddCmd.Flags().StringVar(&regAddArgs.videoID, "video-id", "", "YouTube Video ID")
-	registryAddCmd.MarkFlagRequired("video-id")
+	_ = registryAddCmd.MarkFlagRequired("video-id")
 	registryAddCmd.Flags().StringVar(&regAddArgs.title, "title", "", "YouTube Video Title")
 
 	registryCmd.AddCommand(registryListCmd)
 	registryCmd.AddCommand(registryDeleteCmd)
 	registryDeleteCmd.Flags().StringVar(&regDeleteArgs.videoID, "video-id", "", "YouTube Video ID")
-	registryDeleteCmd.MarkFlagRequired("video-id")
+	_ = registryDeleteCmd.MarkFlagRequired("video-id")
 
 	registryCmd.AddCommand(registryUpdateCmd)
 	registryUpdateCmd.Flags().StringVar(&regUpdateArgs.videoID, "video-id", "", "YouTube Video ID")
-	registryUpdateCmd.MarkFlagRequired("video-id")
+	_ = registryUpdateCmd.MarkFlagRequired("video-id")
 	registryUpdateCmd.Flags().StringVar(&regUpdateArgs.title, "title", "", "YouTube Video Title")
-	registryUpdateCmd.MarkFlagRequired("title")
+	_ = registryUpdateCmd.MarkFlagRequired("title")
 
 }

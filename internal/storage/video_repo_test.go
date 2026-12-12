@@ -15,13 +15,21 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-
-	db.Exec("PRAGMA foreign_keys=ON")
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		t.Fatal(err)
+	}
 	if err := Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func mustAddVideo(t *testing.T, repo *VideoRepo, v Video) {
+	t.Helper()
+	if err := repo.Add(context.Background(), v); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestVideoRepo_Add(t *testing.T) {
@@ -53,7 +61,7 @@ func TestVideoRepo_Add(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "vid1", Title: "T", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "vid1", Title: "T", RegisteredAt: now, UpdatedAt: now})
 		err := repo.Add(context.Background(), Video{ID: "vid1", Title: "T", RegisteredAt: now, UpdatedAt: now})
 		if err == nil {
 			t.Fatal("expected error for duplicate video")
@@ -65,9 +73,9 @@ func TestVideoRepo_Add(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "a", Title: "A", RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "b", Title: "B", RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "c", Title: "C", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "a", Title: "A", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "b", Title: "B", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "c", Title: "C", RegisteredAt: now, UpdatedAt: now})
 
 		vs, _ := repo.List(context.Background())
 		if len(vs) != 3 {
@@ -80,7 +88,7 @@ func TestVideoRepo_Add(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "v", Title: "t", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v", Title: "t", RegisteredAt: now, UpdatedAt: now})
 		v, _ := repo.Get(context.Background(), "v")
 		if v.RegisteredAt.IsZero() {
 			t.Error("RegisteredAt should not be zero")
@@ -94,7 +102,7 @@ func TestVideoRepo_Get(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{
+		mustAddVideo(t, repo, Video{
 			ID: "v1", Title: "Title", Description: "Desc", ChannelID: "ch1",
 			PublishedAt: now, RegisteredAt: now, UpdatedAt: now,
 		})
@@ -131,9 +139,9 @@ func TestVideoRepo_Delete(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "v1", Title: "", RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "v2", Title: "", RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "v3", Title: "", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v1", Title: "", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v2", Title: "", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v3", Title: "", RegisteredAt: now, UpdatedAt: now})
 
 		ok, err := repo.Delete(context.Background(), "v2")
 		if err != nil {
@@ -174,7 +182,7 @@ func TestVideoRepo_Delete(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "v1", Title: "", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v1", Title: "", RegisteredAt: now, UpdatedAt: now})
 		ok, _ := repo.Delete(context.Background(), "v1")
 		if !ok {
 			t.Fatal("Delete returned false")
@@ -192,7 +200,7 @@ func TestVideoRepo_Update(t *testing.T) {
 		repo := NewVideoRepo(db)
 		now := time.Now()
 
-		repo.Add(context.Background(), Video{ID: "v1", Title: "Old Title", RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "v1", Title: "Old Title", RegisteredAt: now, UpdatedAt: now})
 		v, err := repo.Update(context.Background(), "v1", "New Title")
 		if err != nil {
 			t.Fatalf("Update: %v", err)
@@ -238,9 +246,9 @@ func TestVideoRepo_List(t *testing.T) {
 		repo := NewVideoRepo(db)
 
 		now := time.Now()
-		repo.Add(context.Background(), Video{ID: "a", Title: "A", PublishedAt: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "b", Title: "B", PublishedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now, UpdatedAt: now})
-		repo.Add(context.Background(), Video{ID: "c", Title: "C", PublishedAt: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now.Add(-time.Hour), UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "a", Title: "A", PublishedAt: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "b", Title: "B", PublishedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now, UpdatedAt: now})
+		mustAddVideo(t, repo, Video{ID: "c", Title: "C", PublishedAt: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), RegisteredAt: now.Add(-time.Hour), UpdatedAt: now})
 
 		vs, _ := repo.List(context.Background())
 		if vs[0].ID != "b" {

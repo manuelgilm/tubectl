@@ -70,5 +70,5 @@ func init() {
 	promptCmd.AddCommand(getPromptCmd)
 	promptCmd.AddCommand(listPromptsCmd)
 	getPromptCmd.Flags().StringVar(&getPromptArgs.name, "name", "", "Prompt name, optionally as name@alias")
-	getPromptCmd.MarkFlagRequired("name")
+	_ = getPromptCmd.MarkFlagRequired("name")
 }

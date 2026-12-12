@@ -25,7 +25,7 @@ func confirmAction(cmd *cobra.Command, prompt string, autoApprove bool) error {
 	if autoApprove {
 		return nil
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), prompt)
+	_, _ = fmt.Fprint(cmd.ErrOrStderr(), prompt)
 	var response string
 	if _, err := fmt.Scanln(&response); err != nil {
 		return fmt.Errorf("reading confirmation (use --auto-approve in non-interactive mode): %w", err)
@@ -122,18 +122,18 @@ func init() {
 	rootCmd.AddCommand(commentCmd)
 	commentCmd.AddCommand(getCommentCmd)
 	getCommentCmd.Flags().StringVar(&getCommentArgs.commentID, "comment-id", "", "Id of the comment")
-	getCommentCmd.MarkFlagRequired("comment-id")
+	_ = getCommentCmd.MarkFlagRequired("comment-id")
 
 	commentCmd.AddCommand(replyToCommentCmd)
 	replyToCommentCmd.Flags().StringVar(&replyToCommentArgs.commentID, "comment-id", "", "Id of the Parent comment")
-	replyToCommentCmd.MarkFlagRequired("comment-id")
+	_ = replyToCommentCmd.MarkFlagRequired("comment-id")
 	replyToCommentCmd.Flags().StringVar(&replyToCommentArgs.text, "text", "", "text to use as reply")
-	replyToCommentCmd.MarkFlagRequired("text")
+	_ = replyToCommentCmd.MarkFlagRequired("text")
 	replyToCommentCmd.Flags().BoolVar(&replyToCommentArgs.autoApprove, "auto-approve", false, "Skip confirmation prompt and post directly")
 
 	commentCmd.AddCommand(deleteCommentCmd)
 	deleteCommentCmd.Flags().StringVar(&deleteCommentArgs.commentID, "comment-id", "", "Id of the Parent comment")
-	deleteCommentCmd.MarkFlagRequired("comment-id")
+	_ = deleteCommentCmd.MarkFlagRequired("comment-id")
 	deleteCommentCmd.Flags().BoolVar(&deleteCommentArgs.force, "force", false, "Skip confirmation prompt and delete directly")
 
 }

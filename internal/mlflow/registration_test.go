@@ -28,7 +28,7 @@ func TestGetPrompt(t *testing.T) {
 			if r.URL.Query().Get("name") != "my-prompt" {
 				t.Errorf("name = %s", r.URL.Query().Get("name"))
 			}
-			json.NewEncoder(w).Encode(RegisteredModelResponse{
+			_ = json.NewEncoder(w).Encode(RegisteredModelResponse{
 				RegisteredModel: RegisteredModel{
 					Name: "my-prompt",
 					LatestVersions: []ModelVersion{
@@ -67,7 +67,7 @@ func TestGetPrompt(t *testing.T) {
 
 	t.Run("invalid json response", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte("not json"))
+			_, _ = w.Write([]byte("not json"))
 		}))
 		defer srv.Close()
 
@@ -85,7 +85,7 @@ func TestListPrompts(t *testing.T) {
 			if r.URL.Query().Get("filter") != `tag.mlflow.prompt.is_prompt = "true"` {
 				t.Errorf("filter = %s", r.URL.Query().Get("filter"))
 			}
-			json.NewEncoder(w).Encode(ModelVersionSearchResponse{
+			_ = json.NewEncoder(w).Encode(ModelVersionSearchResponse{
 				ModelVersions: []ModelVersion{
 					{Name: "p1", Version: "1"},
 					{Name: "p2", Version: "2"},
@@ -109,7 +109,7 @@ func TestListPrompts(t *testing.T) {
 
 	t.Run("empty list", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			json.NewEncoder(w).Encode(ModelVersionSearchResponse{})
+			_ = json.NewEncoder(w).Encode(ModelVersionSearchResponse{})
 		}))
 		defer srv.Close()
 
@@ -199,7 +199,7 @@ func TestGetPromptVersionByAlias(t *testing.T) {
 			if got := r.URL.Query().Get("alias"); got != "production" {
 				t.Errorf("alias = %q", got)
 			}
-			json.NewEncoder(w).Encode(struct {
+			_ = json.NewEncoder(w).Encode(struct {
 				ModelVersion ModelVersion `json:"model_version"`
 			}{
 				ModelVersion: ModelVersion{
@@ -247,7 +247,7 @@ func TestGetPromptRef(t *testing.T) {
 			if r.URL.Path != "/api/2.0/mlflow/registered-models/alias" {
 				t.Errorf("path = %s", r.URL.Path)
 			}
-			json.NewEncoder(w).Encode(struct {
+			_ = json.NewEncoder(w).Encode(struct {
 				ModelVersion ModelVersion `json:"model_version"`
 			}{
 				ModelVersion: ModelVersion{
@@ -274,7 +274,7 @@ func TestGetPromptRef(t *testing.T) {
 			if r.URL.Path != "/api/2.0/mlflow/registered-models/get" {
 				t.Errorf("path = %s", r.URL.Path)
 			}
-			json.NewEncoder(w).Encode(RegisteredModelResponse{
+			_ = json.NewEncoder(w).Encode(RegisteredModelResponse{
 				RegisteredModel: RegisteredModel{
 					Name: "my-prompt",
 					LatestVersions: []ModelVersion{
@@ -300,7 +300,7 @@ func TestGetPromptRef(t *testing.T) {
 			if r.URL.Path != "/api/2.0/mlflow/registered-models/get" {
 				t.Errorf("path = %s", r.URL.Path)
 			}
-			json.NewEncoder(w).Encode(RegisteredModelResponse{
+			_ = json.NewEncoder(w).Encode(RegisteredModelResponse{
 				RegisteredModel: RegisteredModel{Name: "my-prompt"},
 			})
 		}))

@@ -110,7 +110,9 @@ func TestMLflowProviderLogout(t *testing.T) {
 	t.Run("removes credentials file", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "creds.json")
-		SaveCredentials(path, &Credentials{Username: "u", Password: "p"})
+		if err := SaveCredentials(path, &Credentials{Username: "u", Password: "p"}); err != nil {
+			t.Fatal(err)
+		}
 
 		p := NewMLflowProvider(path)
 		if err := p.Logout(); err != nil {
@@ -126,7 +128,9 @@ func TestMLflowProviderStatus(t *testing.T) {
 	t.Run("authenticated when file exists", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "creds.json")
-		SaveCredentials(path, &Credentials{Username: "u", Password: "p"})
+		if err := SaveCredentials(path, &Credentials{Username: "u", Password: "p"}); err != nil {
+			t.Fatal(err)
+		}
 
 		p := NewMLflowProvider(path)
 		status, err := p.Status()

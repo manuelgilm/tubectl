@@ -40,7 +40,7 @@ Run this once before using other commands.`,
 		if err != nil {
 			return fmt.Errorf("error creating database: %w", err)
 		}
-		db.Close()
+		_ = db.Close()
 		// writing the emergency prompt
 		err = writeEmergencyPrompt(tubehome)
 		if err != nil {
