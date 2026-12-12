@@ -9,7 +9,7 @@
 | `tubectl comment` | Operations with comments |
 | `tubectl ai` | Interact with LLMs (MLflow gateway or OpenAI) |
 | `tubectl bot` | YouTube automations powered by AI |
-| `tubectl worker` | Scheduled Azure SQL worker (poll comments, reply) |
+| `tubectl worker` | Scheduled Postgres worker (poll comments, reply) |
 | `tubectl prompt` | Query the MLflow prompt registry |
 | `tubectl trace` | Inspect traces recorded on the MLflow server |
 
@@ -96,14 +96,14 @@ available, with an OpenAI fallback.
 
 Runs one worker cycle:
 
-1. Connects to Azure SQL with its managed identity and applies migrations.
+1. Connects to Postgres with `DATABASE_URL` and applies migrations.
 2. Reads the video list from `registered_videos.yaml`, baked into the image.
 3. Polls comment threads per video and updates `comments` and `cursors`.
 4. Drafts a reply for every new top-level comment from another author.
 5. Posts the reply, unless `--dry-run` is set.
 
 The Container Apps Job schedule controls how often it runs. The worker reads its
-runtime credentials from Key Vault and stores all state in Azure SQL.
+runtime credentials from Key Vault and stores all state in Postgres.
 
 - `--dry-run`: generate and store drafts without posting
 - `--migrate-only`: apply database migrations and exit
@@ -163,7 +163,7 @@ tubectl trace get tr-4bf92f3577b34da6a3ce929d0e0e4736
 ```
 
 - The hosted worker does not use `~/.tubectl`; it stores application state in
-  Azure SQL and credentials in Key Vault.
+  Postgres and credentials in Key Vault.
 
 ## Prerequisites
 
