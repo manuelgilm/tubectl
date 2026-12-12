@@ -98,8 +98,7 @@ func (p *YouTubeProvider) Login(ctx context.Context, opts internal.Options) erro
 
 }
 func (p *YouTubeProvider) Logout() error {
-	var exist bool = exists(p.tokenPath)
-	if exist {
+	if exists(p.tokenPath) {
 		err := os.Remove(p.tokenPath)
 		if err != nil {
 			return err
@@ -110,8 +109,7 @@ func (p *YouTubeProvider) Logout() error {
 }
 
 func (p *YouTubeProvider) Status() (internal.Status, error) {
-	var exist bool = exists(p.tokenPath)
-	if !exist {
+	if !exists(p.tokenPath) {
 		return internal.Status{}, errors.New("Token not found")
 	}
 
