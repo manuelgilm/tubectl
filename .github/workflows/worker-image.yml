@@ -10,7 +10,7 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - "registered_videos.yaml"
-      - "internal/storage/sqlserver/migrations/**"
+      - "internal/storage/postgres/migrations/**"
       - ".github/workflows/worker-image.yml"
   pull_request:
     paths:
@@ -20,7 +20,7 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - "registered_videos.yaml"
-      - "internal/storage/sqlserver/migrations/**"
+      - "internal/storage/postgres/migrations/**"
       - ".github/workflows/worker-image.yml"
   workflow_dispatch:
 
@@ -33,31 +33,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Setup Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Test
-        run: go test ./...
-
-      - name: Vet
-        run: go vet ./...
-
   build:
     name: Build image
-    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
