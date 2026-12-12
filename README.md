@@ -432,8 +432,11 @@ There is no GitHub Actions reply workflow. See the `tubectl worker` section and
 
 ### Release workflow
 
-`.github/workflows/release.yaml` builds `tubectl` and creates a GitHub Release
-when a `v*` tag is pushed. It is independent of the hosted worker.
+Releases are driven by the `version` file at the repository root. Merging a
+change to `version` into `main` makes `.github/workflows/release.yaml` create
+the `v<version>` tag at the merge commit, build `tubectl`, and publish the
+GitHub Release. Manually pushed tags do not trigger a release; use
+**Actions → Release → Run workflow** to retry.
 
 ## Two tokens
 
