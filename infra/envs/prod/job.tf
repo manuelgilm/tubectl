@@ -62,18 +62,6 @@ resource "azurerm_container_app_job" "worker" {
         value = azurerm_key_vault.this.vault_uri
       }
       env {
-        name  = "SQL_SERVER"
-        value = azurerm_mssql_server.this.fully_qualified_domain_name
-      }
-      env {
-        name  = "SQL_DATABASE"
-        value = var.sql_database_name
-      }
-      env {
-        name  = "SQL_FEDAUTH"
-        value = "ActiveDirectoryManagedIdentity"
-      }
-      env {
         name  = "WORKER_MODEL"
         value = "gpt-4o-mini"
       }

@@ -207,6 +207,7 @@ az keyvault secret set --vault-name "$KV" --name youtube-owner-refresh-token --v
 az keyvault secret set --vault-name "$KV" --name mlflow-username           --value "..."
 az keyvault secret set --vault-name "$KV" --name mlflow-password           --value "..."
 az keyvault secret set --vault-name "$KV" --name openai-api-key            --value "..."
+az keyvault secret set --vault-name "$KV" --name database-url              --value "postgres://..."
 ```
 
 The worker reads these by name using its managed identity. For the two refresh
@@ -232,7 +233,7 @@ to `main` runs `.github/workflows/worker-image.yml`:
 4. Smoke-tests the image on pull requests (build only, no push)
 
 The worker syncs `registered_videos.yaml` (copied into the image), polls comment
-threads per video, stores comments, cursors, and transcripts in Azure SQL, and
+threads per video, stores comments, cursors, and transcripts in Postgres, and
 drafts and posts replies. Its schedule and limits live in `job.tf`.
 
 The worker loads its system prompt from the MLflow prompt registry using
@@ -256,8 +257,8 @@ docker build -t tubectl-worker:local .
 docker run --rm --entrypoint /tubectl tubectl-worker:local worker --help
 ```
 
-Running a real cycle locally requires `SQL_SERVER`, `SQL_DATABASE`,
-`SQL_FEDAUTH`, and either Key Vault or the credential environment variables.
+Running a real cycle locally requires `DATABASE_URL` and either Key Vault or
+the credential environment variables.
 Use `--migrate-only` to create the schema and `--dry-run` to avoid posting.
 When running from the repository, set
 `REGISTERED_VIDEOS_FILE=registered_videos.yaml` because the default path exists

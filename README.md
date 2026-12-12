@@ -20,18 +20,16 @@ code.
 | `MLFLOW_TRACKING_USERNAME` | `tubectl auth mlflow`, `tubectl prompt`, `tubectl trace`, and the worker's AI gateway |
 | `MLFLOW_TRACKING_PASSWORD` | `tubectl auth mlflow`, `tubectl prompt`, `tubectl trace`, and the worker's AI gateway |
 | `MLFLOW_SERVER_URL` | MLflow gateway, prompt registry, and trace inspection (default `https://sandbox-mlflow.gilmanuel.com`) |
-| `SQL_SERVER` | `tubectl worker` (Azure SQL hostname) |
-| `SQL_DATABASE` | `tubectl worker` (database name) |
-| `SQL_FEDAUTH` | `tubectl worker` (`ActiveDirectoryManagedIdentity` in Azure, `ActiveDirectoryDefault` locally) |
+| `DATABASE_URL` | `tubectl worker` (Postgres URL; the hosted worker reads the Key Vault secret `database-url`) |
 | `AZURE_CLIENT_ID` | `tubectl worker` (user-assigned managed identity) |
 | `AZURE_TENANT_ID` | `tubectl worker` (tenant) |
 | `KEY_VAULT_URI` | `tubectl worker` (runtime secrets) |
 
-The hosted worker reads the YouTube, MLflow, and OpenAI credentials from Key
-Vault rather than environment variables. See
+The hosted worker reads the Postgres URL, YouTube, MLflow, and OpenAI
+credentials from Key Vault rather than environment variables. See
 [`infra/README.md`](infra/README.md) for the secret names and deployment.
-For a local worker without Key Vault, set `YOUTUBE_REFRESH_TOKEN` and optionally
-`YOUTUBE_OWNER_REFRESH_TOKEN` as environment variables.
+For a local worker without Key Vault, set `DATABASE_URL`, `YOUTUBE_REFRESH_TOKEN`,
+and optionally `YOUTUBE_OWNER_REFRESH_TOKEN` as environment variables.
 
 > **Tracing note:** the active code does not export OpenTelemetry traces.
 > `tubectl trace` still reads traces already recorded on the MLflow server.
@@ -291,11 +289,12 @@ those in `job.tf` if your channel receives more comments.
 | `--migrate-only` | Apply database migrations and exit |
 | `--video-id` | Process only one video, for local testing |
 
-Configuration is environment-driven: `SQL_SERVER`, `SQL_DATABASE`,
-`SQL_FEDAUTH`, `AZURE_CLIENT_ID`, `KEY_VAULT_URI`, `MLFLOW_SERVER_URL`,
-`WORKER_MODEL`, `PROMPT_NAME`, `BACKFILL_DAYS`, `MAX_PAGES`,
-`MAX_REPLIES_PER_RUN`, `MAX_REPLIES_PER_DAY`, `REGISTERED_VIDEOS_FILE`, and
-`TRANSCRIPT_LANGUAGE`. `PROMPT_NAME` is an MLflow prompt reference such as
+Configuration is environment-driven: `DATABASE_URL` (local development),
+`AZURE_CLIENT_ID`, `KEY_VAULT_URI`, `MLFLOW_SERVER_URL`, `WORKER_MODEL`,
+`PROMPT_NAME`, `BACKFILL_DAYS`, `MAX_PAGES`, `MAX_REPLIES_PER_RUN`,
+`MAX_REPLIES_PER_DAY`, `REGISTERED_VIDEOS_FILE`, and `TRANSCRIPT_LANGUAGE`.
+The hosted worker reads the Postgres URL from the Key Vault secret
+`database-url`. `PROMPT_NAME` is an MLflow prompt reference such as
 `sama_bot_system_prompt@champion`; if the MLflow server is unavailable, the
 worker falls back to its built-in prompt. See `infra/README.md` for the
 deployment flow.
@@ -303,6 +302,7 @@ deployment flow.
 The worker reads the following Key Vault secrets by name:
 
 ```text
+database-url,
 youtube-client-id, youtube-client-secret,
 youtube-refresh-token, youtube-owner-refresh-token,
 mlflow-username, mlflow-password, openai-api-key
@@ -489,6 +489,9 @@ If you see errors about missing config or database files, run `tubectl init` fir
 `tubectl` automatically refreshes expired tokens when making API calls, but the refresh requires `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` to be set in the environment. If refresh fails, re-authenticate with `tubectl auth youtube --force`.
 
 ### Hosted worker cannot log in to Azure SQL
+
+> **Note:** the worker now uses Postgres. This section is retained only for the
+> legacy Azure SQL deployment and will be removed with the SQL infrastructure.
 
 If the error is:
 
