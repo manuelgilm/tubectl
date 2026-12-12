@@ -81,15 +81,16 @@ chore(ci): ...
 
 ## Releasing
 
-Releases are tag-triggered. After the change is merged to `main`:
+Releases are driven by the `version` file.
 
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
+1. Update `version` to the next semver value (no leading `v`).
+2. Commit and merge the change to `main`.
+3. `.github/workflows/release.yaml` creates the `v<version>` tag at the merge
+   commit and publishes the GitHub Release.
 
-The tag push runs `.github/workflows/release.yaml`, builds the binary, and
-creates the GitHub Release.
+Use **Actions → Release → Run workflow** to retry a failed release. The workflow
+is idempotent: if the tag and release already exist for that commit, it exits
+without changes.
 
 ## Security
 
