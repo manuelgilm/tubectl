@@ -12,6 +12,7 @@ import (
 )
 
 type Secrets struct {
+	DatabaseURL         string
 	YouTubeClientID     string
 	YouTubeClientSecret string
 	YouTubeRefreshToken string
@@ -25,16 +26,16 @@ type Secrets struct {
 // empty, it falls back to environment variables for local development.
 func LoadSecrets(ctx context.Context, cfg Config, logger *slog.Logger) (*Secrets, error) {
 	if cfg.KeyVaultURI == "" {
-		return secretsFromEnv()
+		secrets := secretsFromEnv()
+		if err := secrets.ValidateWorker(); err != nil {
+			return nil, err
+		}
+		return secrets, nil
 	}
 
-	cred, err := azidentity.NewDefaultAzureCredential(nil)
+	client, err := newVaultClient(cfg.KeyVaultURI)
 	if err != nil {
-		return nil, fmt.Errorf("create Azure credential: %w", err)
-	}
-	client, err := azsecrets.NewClient(cfg.KeyVaultURI, cred, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create Key Vault client: %w", err)
+		return nil, err
 	}
 
 	get := func(name string) (string, error) {
@@ -42,7 +43,7 @@ func LoadSecrets(ctx context.Context, cfg Config, logger *slog.Logger) (*Secrets
 		if err != nil {
 			return "", fmt.Errorf("get secret %s: %w", name, err)
 		}
-		if resp.Value == nil {
+		if resp.Value == nil || strings.TrimSpace(*resp.Value) == "" {
 			return "", fmt.Errorf("secret %s is empty", name)
 		}
 		return *resp.Value, nil
@@ -57,6 +58,9 @@ func LoadSecrets(ctx context.Context, cfg Config, logger *slog.Logger) (*Secrets
 	}
 
 	secrets := &Secrets{}
+	if secrets.DatabaseURL, err = get("database-url"); err != nil {
+		return nil, err
+	}
 	if secrets.YouTubeClientID, err = get("youtube-client-id"); err != nil {
 		return nil, err
 	}
@@ -71,11 +75,52 @@ func LoadSecrets(ctx context.Context, cfg Config, logger *slog.Logger) (*Secrets
 	secrets.MLflowPassword = getOptional("mlflow-password")
 	secrets.OpenAIAPIKey = getOptional("openai-api-key")
 
-	return validateSecrets(secrets)
+	if err := secrets.ValidateWorker(); err != nil {
+		return nil, err
+	}
+	return secrets, nil
 }
 
-func secretsFromEnv() (*Secrets, error) {
-	secrets := &Secrets{
+// LoadDatabaseURL returns only the Postgres URL. It is used by
+// --migrate-only, which must not require the YouTube credentials.
+func LoadDatabaseURL(ctx context.Context, cfg Config) (string, error) {
+	if cfg.KeyVaultURI == "" {
+		dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+		if dsn == "" {
+			return "", fmt.Errorf("DATABASE_URL is not configured")
+		}
+		return dsn, nil
+	}
+
+	client, err := newVaultClient(cfg.KeyVaultURI)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.GetSecret(ctx, "database-url", "", nil)
+	if err != nil {
+		return "", fmt.Errorf("get secret database-url: %w", err)
+	}
+	if resp.Value == nil || strings.TrimSpace(*resp.Value) == "" {
+		return "", fmt.Errorf("secret database-url is empty")
+	}
+	return *resp.Value, nil
+}
+
+func newVaultClient(uri string) (*azsecrets.Client, error) {
+	cred, err := azidentity.NewDefaultAzureCredential(nil)
+	if err != nil {
+		return nil, fmt.Errorf("create Azure credential: %w", err)
+	}
+	client, err := azsecrets.NewClient(uri, cred, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create Key Vault client: %w", err)
+	}
+	return client, nil
+}
+
+func secretsFromEnv() *Secrets {
+	return &Secrets{
+		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		YouTubeClientID:     strings.TrimSpace(os.Getenv("YOUTUBE_CLIENT_ID")),
 		YouTubeClientSecret: strings.TrimSpace(os.Getenv("YOUTUBE_CLIENT_SECRET")),
 		YouTubeRefreshToken: strings.TrimSpace(os.Getenv("YOUTUBE_REFRESH_TOKEN")),
@@ -84,18 +129,29 @@ func secretsFromEnv() (*Secrets, error) {
 		MLflowPassword:      strings.TrimSpace(os.Getenv("MLFLOW_TRACKING_PASSWORD")),
 		OpenAIAPIKey:        strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
 	}
-	return validateSecrets(secrets)
 }
 
-func validateSecrets(secrets *Secrets) (*Secrets, error) {
-	if secrets.YouTubeClientID == "" {
-		return nil, fmt.Errorf("youtube-client-id is not configured")
+// ValidateDatabase checks the settings needed for migrations and database access.
+func (s *Secrets) ValidateDatabase() error {
+	if strings.TrimSpace(s.DatabaseURL) == "" {
+		return fmt.Errorf("database-url is not configured (set the Key Vault secret database-url or DATABASE_URL)")
 	}
-	if secrets.YouTubeClientSecret == "" {
-		return nil, fmt.Errorf("youtube-client-secret is not configured")
+	return nil
+}
+
+// ValidateWorker checks the settings needed to poll YouTube and draft replies.
+func (s *Secrets) ValidateWorker() error {
+	if err := s.ValidateDatabase(); err != nil {
+		return err
 	}
-	if secrets.YouTubeRefreshToken == "" {
-		return nil, fmt.Errorf("youtube-refresh-token is not configured")
+	if s.YouTubeClientID == "" {
+		return fmt.Errorf("youtube-client-id is not configured")
 	}
-	return secrets, nil
+	if s.YouTubeClientSecret == "" {
+		return fmt.Errorf("youtube-client-secret is not configured")
+	}
+	if s.YouTubeRefreshToken == "" {
+		return fmt.Errorf("youtube-refresh-token is not configured")
+	}
+	return nil
 }

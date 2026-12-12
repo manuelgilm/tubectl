@@ -16,7 +16,7 @@ import (
 	"github.com/manuelgilm/tubectl/internal/ai"
 	"github.com/manuelgilm/tubectl/internal/mlflow"
 	"github.com/manuelgilm/tubectl/internal/prompting"
-	"github.com/manuelgilm/tubectl/internal/storage/sqlserver"
+	"github.com/manuelgilm/tubectl/internal/storage/postgres"
 	"github.com/manuelgilm/tubectl/internal/youtube"
 	"gopkg.in/yaml.v3"
 )
@@ -26,7 +26,7 @@ const maxReplyRunes = 9000
 type Worker struct {
 	cfg    Config
 	log    *slog.Logger
-	repo   *sqlserver.Repo
+	repo   *postgres.Repo
 	bot    *youtube.Client
 	owner  *youtube.Client
 	mlflow *mlflow.Client
@@ -41,27 +41,30 @@ type Worker struct {
 
 // Run opens the database, applies migrations, and executes one worker cycle.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
-	db, err := sqlserver.Open(ctx, sqlserver.Config{
-		Server:   cfg.SQLServer,
-		Database: cfg.SQLDatabase,
-		FedAuth:  cfg.SQLFedAuth,
-		ClientID: cfg.AzureClientID,
-	})
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	if err := sqlserver.Migrate(ctx, db); err != nil {
-		return err
-	}
 	if cfg.MigrateOnly {
+		dbURL, err := LoadDatabaseURL(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		if err := postgres.Migrate(ctx, dbURL); err != nil {
+			return err
+		}
 		logger.Info("migrations applied")
 		return nil
 	}
 
 	secrets, err := LoadSecrets(ctx, cfg, logger)
 	if err != nil {
+		return err
+	}
+
+	db, err := postgres.Open(ctx, secrets.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	if err := postgres.Migrate(ctx, secrets.DatabaseURL); err != nil {
 		return err
 	}
 
@@ -91,7 +94,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	w := &Worker{
 		cfg:          cfg,
 		log:          logger,
-		repo:         sqlserver.NewRepo(db),
+		repo:         postgres.NewRepo(db),
 		bot:          botClient,
 		owner:        ownerClient,
 		botChannelID: channel.ID,
@@ -241,7 +244,7 @@ func (w *Worker) syncVideos(ctx context.Context, logger *slog.Logger) ([]string,
 }
 
 func (w *Worker) upsertVideo(ctx context.Context, videoID string, logger *slog.Logger) error {
-	record := sqlserver.Video{
+	record := postgres.Video{
 		ID:               videoID,
 		Title:            "",
 		Description:      "",
@@ -318,7 +321,7 @@ func (w *Worker) pollVideo(ctx context.Context, videoID string, logger *slog.Log
 			isOurs := w.botChannelID != "" && top.Snippet.AuthorChannelID.Value == w.botChannelID
 			body := firstNonEmpty(top.Snippet.TextOriginal, top.Snippet.TextDisplay)
 
-			if err := w.repo.UpsertComment(ctx, sqlserver.Comment{
+			if err := w.repo.UpsertComment(ctx, postgres.Comment{
 				ID:              commentID,
 				VideoID:         videoID,
 				AuthorChannelID: nullString(top.Snippet.AuthorChannelID.Value),
@@ -370,7 +373,7 @@ func (w *Worker) pollVideo(ctx context.Context, videoID string, logger *slog.Log
 		point = last
 	}
 	if point != nil {
-		if err := w.repo.SetCursor(ctx, sqlserver.Cursor{
+		if err := w.repo.SetCursor(ctx, postgres.Cursor{
 			Scope:           scope,
 			LastPublishedAt: point.published,
 			LastCommentID:   point.id,
@@ -397,7 +400,7 @@ func (w *Worker) upsertReply(ctx context.Context, videoID, parentID string, repl
 	if parent == "" {
 		parent = parentID
 	}
-	return w.repo.UpsertComment(ctx, sqlserver.Comment{
+	return w.repo.UpsertComment(ctx, postgres.Comment{
 		ID:              reply.ID,
 		VideoID:         videoID,
 		ParentID:        nullString(parent),
@@ -556,7 +559,7 @@ func (w *Worker) reconcilePosting(ctx context.Context, commentID, draft string) 
 	return false, nil
 }
 
-func (w *Worker) failJob(ctx context.Context, job sqlserver.ReplyJob, cause error, promptText string, logger *slog.Logger) {
+func (w *Worker) failJob(ctx context.Context, job postgres.ReplyJob, cause error, promptText string, logger *slog.Logger) {
 	attempt := job.Attempts + 1
 	next := time.Now().UTC().Add(backoff(attempt))
 	if err := w.repo.MarkFailed(ctx, job.CommentID, cause.Error(), sqlNullTime(next)); err != nil {
@@ -606,7 +609,7 @@ func (w *Worker) transcript(ctx context.Context, videoID string, logger *slog.Lo
 		source = "public"
 	}
 
-	if err := w.repo.SaveTranscript(ctx, sqlserver.Transcript{
+	if err := w.repo.SaveTranscript(ctx, postgres.Transcript{
 		VideoID:       videoID,
 		Language:      w.cfg.TranscriptLanguage,
 		Content:       content,
@@ -680,7 +683,7 @@ func parseYouTubeTime(value string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-func isAfterCursor(published time.Time, commentID string, cursor *sqlserver.Cursor) bool {
+func isAfterCursor(published time.Time, commentID string, cursor *postgres.Cursor) bool {
 	if published.After(cursor.LastPublishedAt) {
 		return true
 	}

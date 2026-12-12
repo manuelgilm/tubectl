@@ -8,14 +8,10 @@ import (
 )
 
 type Config struct {
-	SQLServer     string
-	SQLDatabase   string
-	SQLFedAuth    string
-	AzureClientID string
-	KeyVaultURI   string
-	MLflowServer  string
-	Model         string
-	PromptName    string
+	KeyVaultURI  string
+	MLflowServer string
+	Model        string
+	PromptName   string
 
 	RegisteredVideosFile string
 	TranscriptLanguage   string
@@ -32,10 +28,6 @@ type Config struct {
 
 func ConfigFromEnv() (Config, error) {
 	cfg := Config{
-		SQLServer:            os.Getenv("SQL_SERVER"),
-		SQLDatabase:          os.Getenv("SQL_DATABASE"),
-		SQLFedAuth:           os.Getenv("SQL_FEDAUTH"),
-		AzureClientID:        os.Getenv("AZURE_CLIENT_ID"),
 		KeyVaultURI:          os.Getenv("KEY_VAULT_URI"),
 		MLflowServer:         env("MLFLOW_SERVER_URL", "https://sandbox-mlflow.gilmanuel.com"),
 		Model:                env("WORKER_MODEL", "gpt-4o-mini"),
@@ -58,19 +50,6 @@ func ConfigFromEnv() (Config, error) {
 		return Config{}, err
 	}
 
-	if cfg.SQLServer == "" {
-		return Config{}, fmt.Errorf("SQL_SERVER is required")
-	}
-	if cfg.SQLDatabase == "" {
-		return Config{}, fmt.Errorf("SQL_DATABASE is required")
-	}
-	if cfg.SQLFedAuth == "" {
-		if cfg.AzureClientID != "" {
-			cfg.SQLFedAuth = "ActiveDirectoryManagedIdentity"
-		} else {
-			cfg.SQLFedAuth = "ActiveDirectoryDefault"
-		}
-	}
 	return cfg, nil
 }
 

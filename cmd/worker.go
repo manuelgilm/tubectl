@@ -27,9 +27,9 @@ The worker is designed to run to completion and exit. The Container Apps Job
 schedule determines how often it runs.
 
 Configuration comes from environment variables:
-  SQL_SERVER, SQL_DATABASE, SQL_FEDAUTH
+  DATABASE_URL (local development) or the Key Vault secret database-url
   AZURE_CLIENT_ID, KEY_VAULT_URI
-  MLFLOW_SERVER_URL, WORKER_MODEL
+  MLFLOW_SERVER_URL, WORKER_MODEL, PROMPT_NAME
   REGISTERED_VIDEOS_FILE, TRANSCRIPT_LANGUAGE
   BACKFILL_DAYS, MAX_PAGES, MAX_REPLIES_PER_RUN, MAX_REPLIES_PER_DAY`,
 	RunE: func(cmd *cobra.Command, args []string) error {
