@@ -2,27 +2,11 @@
 #
 # resource_group_name comes from the bootstrap stack:
 #   terraform -chdir=../../bootstrap output -raw app_resource_group_name
-#
-# sql_admin_object_id is the Entra object ID of the user or group that will
-# administer the SQL server (the same identity you use to run the CREATE USER
-# statement after apply).
 
 resource_group_name = "tubectl-prod-rg"
 name_prefix         = "tubectl"
 environment         = "prod"
 location            = "eastus"
-
-# Azure SQL is restricted in some regions (for example eastus for some
-# subscriptions). Set this to an allowed region to keep SQL there while the
-# rest of the stack stays in `location`.
-# sql_location = "centralus"
-
-# Optional: override the generated SQL server name. Useful when a previous
-# failed server name is still reserved in another region.
-# sql_server_name = "tubectl-prod-sql-br1"
-
-sql_admin_login     = "you@example.com"
-sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
 
 # The Container Apps Job validates the image at creation, so the tag must
 # already exist and be publicly pullable. Pin by digest or commit SHA for
