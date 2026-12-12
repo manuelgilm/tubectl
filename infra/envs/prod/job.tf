@@ -3,7 +3,7 @@
 #
 # A Container Apps Job runs the Go worker to completion every 30 minutes. The
 # job is idempotent: a retry is safe because reply state is guarded by a unique
-# comment_id in SQL and a single-flight lease.
+# comment_id in Postgres and a single-flight lease.
 # -----------------------------------------------------------------------------
 
 resource "azurerm_log_analytics_workspace" "this" {

@@ -26,47 +26,9 @@ variable "environment" {
 }
 
 variable "location" {
-  description = "Azure region for all resources except SQL. East US is typically among the cheapest regions."
+  description = "Azure region for all resources. East US is typically among the cheapest regions."
   type        = string
   default     = "eastus"
-}
-
-variable "sql_admin_login" {
-  description = "Display name of the Microsoft Entra admin for the SQL server (a user or group)."
-  type        = string
-}
-
-variable "sql_admin_object_id" {
-  description = "Object ID of the Microsoft Entra admin user or group for the SQL server."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.sql_admin_object_id))
-    error_message = "sql_admin_object_id must be an Entra object ID (UUID)."
-  }
-}
-
-variable "sql_location" {
-  description = "Region for the SQL server. Falls back to var.location when empty. Azure SQL provisioning is restricted in some regions."
-  type        = string
-  default     = ""
-}
-
-variable "sql_server_name" {
-  description = "Optional explicit SQL server name. Must be globally unique. Defaults to <name_prefix>-sql-<suffix>. Use this when a previous failed server name is stuck in another region."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.sql_server_name == "" || can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.sql_server_name))
-    error_message = "sql_server_name must be 3-63 lowercase letters, numbers, or hyphens, and must start and end with a letter or number."
-  }
-}
-
-variable "sql_database_name" {
-  description = "Database name."
-  type        = string
-  default     = "tubectl"
 }
 
 variable "worker_image" {

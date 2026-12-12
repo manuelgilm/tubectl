@@ -59,15 +59,10 @@ env:
 
   # Terraform reads TF_VAR_* automatically, so plan and apply stay in sync.
   TF_VAR_resource_group_name: ${{ vars.TF_APP_RESOURCE_GROUP }}
-  TF_VAR_sql_admin_login: ${{ vars.TF_SQL_ADMIN_LOGIN }}
-  TF_VAR_sql_admin_object_id: ${{ vars.TF_SQL_ADMIN_OBJECT_ID }}
   TF_VAR_worker_image: ${{ inputs.worker_image || vars.WORKER_IMAGE || 'ghcr.io/manuelgilm/tubectl-worker:latest' }}
   TF_VAR_location: ${{ vars.TF_LOCATION || 'eastus' }}
-  TF_VAR_sql_location: ${{ vars.TF_SQL_LOCATION }}
-  TF_VAR_sql_server_name: ${{ vars.TF_SQL_SERVER_NAME }}
   TF_VAR_name_prefix: ${{ vars.TF_NAME_PREFIX || 'tubectl' }}
   TF_VAR_environment: ${{ vars.TF_ENVIRONMENT || 'prod' }}
-  TF_VAR_sql_database_name: ${{ vars.TF_SQL_DATABASE_NAME || 'tubectl' }}
   TF_VAR_mlflow_server_url: ${{ vars.MLFLOW_SERVER_URL || 'https://sandbox-mlflow.gilmanuel.com' }}
   TF_VAR_mlflow_experiment_id: ${{ vars.MLFLOW_EXPERIMENT_ID || '0' }}
   TF_VAR_prompt_name: ${{ vars.PROMPT_NAME || 'sama_bot_system_prompt@champion' }}
@@ -132,9 +127,7 @@ jobs:
             ARM_SUBSCRIPTION_ID \
             TF_STATE_RESOURCE_GROUP \
             TF_STATE_STORAGE_ACCOUNT \
-            TF_VAR_resource_group_name \
-            TF_VAR_sql_admin_login \
-            TF_VAR_sql_admin_object_id; do
+            TF_VAR_resource_group_name; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not configured (repository variable or secret)"
               exit 1
@@ -184,9 +177,7 @@ jobs:
             ARM_SUBSCRIPTION_ID \
             TF_STATE_RESOURCE_GROUP \
             TF_STATE_STORAGE_ACCOUNT \
-            TF_VAR_resource_group_name \
-            TF_VAR_sql_admin_login \
-            TF_VAR_sql_admin_object_id; do
+            TF_VAR_resource_group_name; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not configured (repository variable or secret)"
               exit 1
