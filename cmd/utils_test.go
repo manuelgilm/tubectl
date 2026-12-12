@@ -88,11 +88,15 @@ func TestPrintTranscript(t *testing.T) {
 
 	printTranscript(transcript)
 
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	buf.ReadFrom(r)
+	if _, err := buf.ReadFrom(r); err != nil {
+		t.Fatal(err)
+	}
 	output := buf.String()
 
 	if !strings.Contains(output, "[00:00] Hello") {
@@ -113,7 +117,7 @@ func TestGenerateAnswer_ServerResponded_NoFallback(t *testing.T) {
 	// problem and must surface loudly, NOT fall back to OpenAI.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
-		w.Write([]byte("gateway upstream error"))
+		_, _ = w.Write([]byte("gateway upstream error"))
 	}))
 	defer srv.Close()
 	t.Setenv("MLFLOW_SERVER_URL", srv.URL)
@@ -145,7 +149,7 @@ func TestGenerateAnswer_GatewayEndpointNotFound_FallsBackToOpenAI(t *testing.T) 
 	// the model is not deployed there, so the request must fall back to OpenAI.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"detail":{"error_code":"RESOURCE_DOES_NOT_EXIST","message":"GatewayEndpoint not found (name='gpt-4o-mini')"}}`))
+		_, _ = w.Write([]byte(`{"detail":{"error_code":"RESOURCE_DOES_NOT_EXIST","message":"GatewayEndpoint not found (name='gpt-4o-mini')"}}`))
 	}))
 	defer srv.Close()
 	t.Setenv("MLFLOW_SERVER_URL", srv.URL)

@@ -29,10 +29,12 @@ func TestLoadMlflowClient_fallbackToCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mlflow.SaveCredentials(credsPath, &mlflow.Credentials{
+	if err := mlflow.SaveCredentials(credsPath, &mlflow.Credentials{
 		Username: "file-user",
 		Password: "file-pass",
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	t.Setenv("HOME", home)
 	// Unset env vars to test fallback

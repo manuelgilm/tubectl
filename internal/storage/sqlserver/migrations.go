@@ -28,7 +28,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("acquire migration connection: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var lockResult int
 	if err := conn.QueryRowContext(ctx, `
@@ -57,10 +57,12 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	defer conn.ExecContext(context.Background(), `
-		EXEC sp_releaseapplock
-			@Resource = N'tubectl_migrations',
-			@LockOwner = 'Session';`)
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), `
+			EXEC sp_releaseapplock
+				@Resource = N'tubectl_migrations',
+				@LockOwner = 'Session';`)
+	}()
 
 	var current int
 	if err := conn.QueryRowContext(ctx,

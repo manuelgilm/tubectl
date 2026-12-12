@@ -50,7 +50,7 @@ func TestComplete(t *testing.T) {
 				t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 			}
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"choices": []any{
 					map[string]any{
 						"message": map[string]any{
@@ -87,7 +87,7 @@ func TestComplete(t *testing.T) {
 				t.Errorf("basic auth = %q/%q (ok=%v), want mlflow-user/secret", user, pass, ok)
 			}
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"choices": []any{
 					map[string]any{
 						"message": map[string]any{"content": "via gateway"},
@@ -114,7 +114,7 @@ func TestComplete(t *testing.T) {
 	t.Run("api error", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"error": map[string]any{
 					"message": "invalid_api_key",
 				},
@@ -138,7 +138,7 @@ func TestComplete(t *testing.T) {
 	t.Run("empty choices", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"choices": []any{},
 			})
 		}))
@@ -160,7 +160,7 @@ func TestComplete(t *testing.T) {
 	t.Run("non-json response", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte("not json"))
+			_, _ = w.Write([]byte("not json"))
 		}))
 		defer srv.Close()
 
@@ -248,7 +248,7 @@ func TestConnectivityError(t *testing.T) {
 	t.Run("http 4xx is NOT a ConnectivityError", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"error": {"message": "bad key"}}`))
+			_, _ = w.Write([]byte(`{"error": {"message": "bad key"}}`))
 		}))
 		defer srv.Close()
 
@@ -272,7 +272,7 @@ func TestConnectivityError(t *testing.T) {
 	t.Run("200 empty choices is NOT a ConnectivityError", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(map[string]any{"choices": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{}})
 		}))
 		defer srv.Close()
 
@@ -298,7 +298,7 @@ func TestComplete_StatusCode(t *testing.T) {
 	t.Run("non-json error body included in message", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
-			w.Write([]byte("upstream exploded"))
+			_, _ = w.Write([]byte("upstream exploded"))
 		}))
 		defer srv.Close()
 

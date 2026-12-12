@@ -79,11 +79,11 @@ Use --max-results to control the page size (default 20, max 500).`,
 			return fmt.Errorf("listing traces: %w", err)
 		}
 		if len(items) == 0 {
-			fmt.Fprintln(cmd.OutOrStdout(), "No traces found.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No traces found.")
 			return nil
 		}
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "TRACE ID\tSTATE\tCREATED\tDURATION\tTAGS")
+		_, _ = fmt.Fprintln(w, "TRACE ID\tSTATE\tCREATED\tDURATION\tTAGS")
 		for _, it := range items {
 			created := time.UnixMilli(it.TimestampMS).Format(time.RFC3339)
 			duration := ""
@@ -91,7 +91,7 @@ Use --max-results to control the page size (default 20, max 500).`,
 				duration = fmt.Sprintf("%dms", it.ExecutionTimeMS)
 			}
 			tagStr := joinTags(it.Tags)
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", it.RequestID, it.Status, created, duration, tagStr)
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", it.RequestID, it.Status, created, duration, tagStr)
 		}
 		return w.Flush()
 	},
@@ -106,46 +106,46 @@ func printTrace(cmd *cobra.Command, tr *mlflow.Trace) {
 	info := tr.TraceInfo
 	out := cmd.OutOrStdout()
 
-	fmt.Fprintf(out, "Trace ID:   %s\n", info.TraceID)
-	fmt.Fprintf(out, "State:      %s\n", info.State)
+	_, _ = fmt.Fprintf(out, "Trace ID:   %s\n", info.TraceID)
+	_, _ = fmt.Fprintf(out, "State:      %s\n", info.State)
 	if exp := info.TraceLocation.MlflowExperiment.ExperimentID; exp != "" {
-		fmt.Fprintf(out, "Experiment: %s\n", exp)
+		_, _ = fmt.Fprintf(out, "Experiment: %s\n", exp)
 	}
 	if info.ExecutionDuration != "" {
-		fmt.Fprintf(out, "Duration:   %s\n", info.ExecutionDuration)
+		_, _ = fmt.Fprintf(out, "Duration:   %s\n", info.ExecutionDuration)
 	}
 	if info.RequestTime != "" {
-		fmt.Fprintf(out, "Created:    %s\n", info.RequestTime)
+		_, _ = fmt.Fprintf(out, "Created:    %s\n", info.RequestTime)
 	}
 	if len(info.Tags) > 0 {
-		fmt.Fprintf(out, "Tags:       %s\n", joinTagsMap(info.Tags))
+		_, _ = fmt.Fprintf(out, "Tags:       %s\n", joinTagsMap(info.Tags))
 	}
 
 	if info.RequestPreview != "" {
-		fmt.Fprintf(out, "\nRequest preview:\n---\n%s\n---\n", info.RequestPreview)
+		_, _ = fmt.Fprintf(out, "\nRequest preview:\n---\n%s\n---\n", info.RequestPreview)
 	}
 	if info.ResponsePreview != "" {
-		fmt.Fprintf(out, "\nResponse preview:\n---\n%s\n---\n", info.ResponsePreview)
+		_, _ = fmt.Fprintf(out, "\nResponse preview:\n---\n%s\n---\n", info.ResponsePreview)
 	}
 
 	if len(tr.Spans) > 0 {
-		fmt.Fprintln(out, "\nSpans:")
+		_, _ = fmt.Fprintln(out, "\nSpans:")
 		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tSTATUS\tDURATION")
+		_, _ = fmt.Fprintln(w, "NAME\tSTATUS\tDURATION")
 		for _, s := range tr.Spans {
 			status := spanStatus(s)
 			duration := formatNanoDuration(s.StartTimeUnixNano, s.EndTimeUnixNano)
-			fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name, status, duration)
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name, status, duration)
 		}
-		w.Flush()
+		_ = w.Flush()
 		for _, s := range tr.Spans {
 			if len(s.Attributes) == 0 {
 				continue
 			}
-			fmt.Fprintf(out, "\n  %s attributes:\n", s.Name)
+			_, _ = fmt.Fprintf(out, "\n  %s attributes:\n", s.Name)
 			sort.Slice(s.Attributes, func(i, j int) bool { return s.Attributes[i].Key < s.Attributes[j].Key })
 			for _, a := range s.Attributes {
-				fmt.Fprintf(out, "    %s = %s\n", a.Key, a.Value.String())
+				_, _ = fmt.Fprintf(out, "    %s = %s\n", a.Key, a.Value.String())
 			}
 		}
 	}

@@ -40,7 +40,7 @@ Run this once before using other commands.`,
 		if err != nil {
 			return fmt.Errorf("error creating database: %w", err)
 		}
-		db.Close()
+		_ = db.Close()
 		// writing the emergency prompt
 		err = writeEmergencyPrompt(tubehome)
 		if err != nil {
@@ -115,7 +115,7 @@ func writeEmergencyPrompt(path string) error {
 	}
 
 	p := prompting.PromptFile{
-		Template: fmt.Sprintf(`You are Gilsama-Bot, an AI assistant that helps manage YouTube comments for a content creator. Your role is to write friendly and helpful replies to viewer comments.
+		Template: `You are Gilsama-Bot, an AI assistant that helps manage YouTube comments for a content creator. Your role is to write friendly and helpful replies to viewer comments.
 
 Guidelines:
 - Always start your reply with: [Automated Reply] Gilsama-Bot
@@ -130,7 +130,7 @@ Comment:
 {comment}
 
 Video transcript context:
-{transcript}`),
+{transcript}`,
 		Vars: []string{"comment", "transcript"},
 	}
 

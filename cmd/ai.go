@@ -54,5 +54,5 @@ func init() {
 	aiCmd.AddCommand(completeCmd)
 	completeCmd.Flags().StringVar(&completeArgs.model, "model", "", "Gateway endpoint name (with MLflow creds) or OpenAI model. Defaults to gpt-4o-mini")
 	completeCmd.Flags().StringVar(&completeArgs.query, "query", "", "User prompt text")
-	completeCmd.MarkFlagRequired("query")
+	_ = completeCmd.MarkFlagRequired("query")
 }

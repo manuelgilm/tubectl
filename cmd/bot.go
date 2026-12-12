@@ -38,7 +38,7 @@ or --only-print to just display the reply without posting.`,
 			return err
 		}
 		if transcript == "" {
-			fmt.Fprintln(cmd.ErrOrStderr(), "Warning: transcript not available, AI reply will have no video context")
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Warning: transcript not available, AI reply will have no video context")
 		}
 		commentText, err := ResolveComment(cmd, answerCommentArgs.commentID)
 		if err != nil {
@@ -67,9 +67,9 @@ func init() {
 	botCmd.AddCommand(answerCommentCmd)
 
 	answerCommentCmd.Flags().StringVar(&answerCommentArgs.videoID, "video-id", "", "YouTube Video ID")
-	answerCommentCmd.MarkFlagRequired("video-id")
+	_ = answerCommentCmd.MarkFlagRequired("video-id")
 	answerCommentCmd.Flags().StringVar(&answerCommentArgs.commentID, "comment-id", "", "ID of the comment to answer")
-	answerCommentCmd.MarkFlagRequired("comment-id")
+	_ = answerCommentCmd.MarkFlagRequired("comment-id")
 	answerCommentCmd.Flags().BoolVar(&answerCommentArgs.autoApprove, "auto-approve", false, "Skip confirmation prompt and post directly")
 	answerCommentCmd.Flags().BoolVar(&answerCommentArgs.onlyPrint, "only-print", false, "Generate the reply but do not post it")
 	answerCommentCmd.Flags().StringVar(&answerCommentArgs.promptFile, "prompt-file", "", "Path to a YAML prompt file (alternative to the default prompt)")

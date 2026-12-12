@@ -2,62 +2,74 @@ name: Worker image
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "**/*.go"
-      - "go.mod"
-      - "go.sum"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "registered_videos.yaml"
-      - "internal/storage/sqlserver/migrations/**"
-      - ".github/workflows/worker-image.yml"
+    branches: [main, dev]
   pull_request:
-    paths:
-      - "**/*.go"
-      - "go.mod"
-      - "go.sum"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "registered_videos.yaml"
-      - "internal/storage/sqlserver/migrations/**"
-      - ".github/workflows/worker-image.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Cancel superseded pull-request builds, but let main builds finish pushing.
 concurrency:
-  group: worker-image-${{ github.ref }}
+  group: pipeline-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: Test
+  changes:
+    name: Detect worker changes
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      worker: ${{ steps.filter.outputs.worker }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - name: Setup Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - name: Filter paths
+        id: filter
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
         with:
-          go-version-file: go.mod
-          cache: true
+          filters: |
+            worker:
+              - "**/*.go"
+              - "go.mod"
+              - "go.sum"
+              - "Dockerfile"
+              - ".dockerignore"
+              - "registered_videos.yaml"
+              - "internal/storage/postgres/migrations/**"
+              - ".github/workflows/worker-image.yml"
 
-      - name: Test
-        run: go test ./...
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    secrets: inherit
 
-      - name: Vet
-        run: go vet ./...
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    secrets: inherit
 
   build:
     name: Build image
-    needs: test
+    needs: [changes, ci, security]
+    if: |
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      needs.ci.result == 'success' &&
+      needs.security.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.changes.outputs.worker == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -81,7 +93,6 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -106,15 +117,13 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64
-          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-          load: ${{ github.ref != 'refs/heads/main' || github.event_name == 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test
-        if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
         run: docker run --rm --entrypoint /tubectl "${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}" worker --help
 
       - name: Record image reference
@@ -124,10 +133,11 @@ jobs:
           echo "ref=${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}" >> "$GITHUB_OUTPUT"
 
       - name: Summary
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          echo "### Worker image" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ steps.ref.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "Make the GHCR package public before the Container Apps Job can pull it without credentials." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Worker image"
+            echo '```'
+            echo "${{ steps.ref.outputs.ref }}"
+            echo '```'
+            echo "Make the GHCR package public before the Container Apps Job can pull it without credentials."
+          } >> "$GITHUB_STEP_SUMMARY"

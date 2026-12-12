@@ -27,7 +27,7 @@ func TestClient_GetTrace(t *testing.T) {
 		}
 		spanID := base64.StdEncoding.EncodeToString([]byte{0xde, 0xad})
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"trace": {
 				"trace_info": {
 					"trace_id": "tr-abc",
@@ -111,7 +111,7 @@ func TestClient_ListTraces(t *testing.T) {
 			t.Errorf("order_by = %q", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"traces": [
 				{
 					"request_id": "tr-abc",
@@ -154,7 +154,7 @@ func TestClient_ListTraces_Defaults(t *testing.T) {
 		if got := q.Get("max_results"); got != "20" {
 			t.Errorf("max_results = %q, want 20", got)
 		}
-		w.Write([]byte(`{"traces": []}`))
+		_, _ = w.Write([]byte(`{"traces": []}`))
 	}))
 	defer srv.Close()
 
@@ -170,7 +170,7 @@ func TestClient_ListTraces_ClampOversize(t *testing.T) {
 		if got := q.Get("max_results"); got != "500" {
 			t.Errorf("max_results = %q, want 500", got)
 		}
-		w.Write([]byte(`{"traces": []}`))
+		_, _ = w.Write([]byte(`{"traces": []}`))
 	}))
 	defer srv.Close()
 
@@ -183,7 +183,7 @@ func TestClient_ListTraces_ClampOversize(t *testing.T) {
 func TestClient_Error(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"error_code": "RESOURCE_DOES_NOT_EXIST", "message": "Trace tr-xyz not found"}`))
+		_, _ = w.Write([]byte(`{"error_code": "RESOURCE_DOES_NOT_EXIST", "message": "Trace tr-xyz not found"}`))
 	}))
 	defer srv.Close()
 
@@ -204,7 +204,7 @@ func TestPing_OK(t *testing.T) {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		_, _ = w.Write([]byte("OK"))
 	}))
 	defer srv.Close()
 
@@ -217,7 +217,7 @@ func TestPing_OK(t *testing.T) {
 func TestPing_Unhealthy(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("something-else"))
+		_, _ = w.Write([]byte("something-else"))
 	}))
 	defer srv.Close()
 
@@ -234,7 +234,7 @@ func TestPing_Unhealthy(t *testing.T) {
 func TestPing_ErrorStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("boom"))
+		_, _ = w.Write([]byte("boom"))
 	}))
 	defer srv.Close()
 
@@ -251,7 +251,7 @@ func TestPing_ErrorStatus(t *testing.T) {
 func TestPing_Unreachable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		_, _ = w.Write([]byte("OK"))
 	}))
 	url := srv.URL
 	srv.Close()

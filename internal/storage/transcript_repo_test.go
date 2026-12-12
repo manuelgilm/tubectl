@@ -154,7 +154,9 @@ func TestTranscriptRepo_SaveKeepsExistingVideoMetadata(t *testing.T) {
 	now := time.Now()
 	addTestVideo(t, db, "vid1")
 
-	NewVideoRepo(db).Update(context.Background(), "vid1", "My Video")
+	if _, err := NewVideoRepo(db).Update(context.Background(), "vid1", "My Video"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := repo.Save(context.Background(), &StoredTranscript{
 		VideoID:  "vid1",
@@ -180,13 +182,15 @@ func TestTranscriptRepo_Delete(t *testing.T) {
 	repo := NewTranscriptRepo(db)
 	addTestVideo(t, db, "vid1")
 
-	repo.Save(context.Background(), &StoredTranscript{
+	if err := repo.Save(context.Background(), &StoredTranscript{
 		VideoID:  "vid1",
 		Language: "en",
 		Content:  "delete me",
 		Lines:    `[]`,
 		CachedAt: time.Now(),
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := repo.Delete(context.Background(), "vid1"); err != nil {
 		t.Fatalf("Delete: %v", err)

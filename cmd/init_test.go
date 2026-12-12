@@ -50,7 +50,7 @@ func TestCreateDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("storage.New failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Fatal("expected tubectl.db to exist")

@@ -133,7 +133,7 @@ func (c *Client) Complete(ctx context.Context, messages []Message) (string, erro
 	if err != nil {
 		return "", &ConnectivityError{Err: err}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {

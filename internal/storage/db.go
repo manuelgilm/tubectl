@@ -28,13 +28,13 @@ func New(path string) (*sql.DB, error) {
 	}
 	for _, p := range pragmas {
 		if _, err := db.ExecContext(context.Background(), p); err != nil {
-			db.Close()
+			_ = db.Close()
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
 	}
 
 	if err := Migrate(context.Background(), db); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 

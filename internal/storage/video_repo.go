@@ -57,7 +57,7 @@ func (r *VideoRepo) List(ctx context.Context) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list videos: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	vs := make([]Video, 0)
 	for rows.Next() {

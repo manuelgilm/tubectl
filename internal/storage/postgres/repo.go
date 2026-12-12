@@ -94,7 +94,7 @@ func (r *Repo) ListEnabledVideos(ctx context.Context) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list videos: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var videos []Video
 	for rows.Next() {
@@ -205,7 +205,7 @@ func (r *Repo) ListReplyJobs(ctx context.Context, limit int) ([]ReplyJob, error)
 	if err != nil {
 		return nil, fmt.Errorf("list reply jobs: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var jobs []ReplyJob
 	for rows.Next() {

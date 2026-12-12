@@ -16,7 +16,7 @@ func TestClient_ListExperiments(t *testing.T) {
 			t.Errorf("view_type = %q", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
+		_, _ = w.Write([]byte(`{
 			"experiments": [
 				{"id": "0", "name": "Default"},
 				{"id": "7", "name": "gateway/chat"}

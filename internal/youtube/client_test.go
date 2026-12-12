@@ -40,7 +40,7 @@ func TestGetVideo(t *testing.T) {
 		if r.URL.Query().Get("id") != "vid123" {
 			t.Errorf("id = %s", r.URL.Query().Get("id"))
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{
 				map[string]any{
 					"id": "vid123",
@@ -67,7 +67,7 @@ func TestGetVideo(t *testing.T) {
 
 func TestGetVideo_notFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 	}))
 	defer srv.Close()
 
@@ -81,7 +81,7 @@ func TestGetVideo_notFound(t *testing.T) {
 func TestGetVideo_apiError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{
 				"code":    403,
 				"message": "forbidden",
@@ -102,7 +102,7 @@ func TestGetComments(t *testing.T) {
 		if r.URL.Query().Get("videoId") != "vid123" {
 			t.Errorf("videoId = %s", r.URL.Query().Get("videoId"))
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{
 				map[string]any{
 					"id": "c1",
@@ -136,7 +136,7 @@ func TestGetComments(t *testing.T) {
 
 func TestGetComments_empty(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 	}))
 	defer srv.Close()
 
@@ -152,7 +152,7 @@ func TestGetComments_empty(t *testing.T) {
 
 func TestGetComment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{
 				map[string]any{
 					"id": "cmt1",
@@ -178,7 +178,7 @@ func TestGetComment(t *testing.T) {
 
 func TestGetComment_notFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 	}))
 	defer srv.Close()
 
@@ -207,7 +207,7 @@ func TestDeleteComment(t *testing.T) {
 func TestDeleteComment_error(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{"code": 404, "message": "not found"},
 		})
 	}))
@@ -225,7 +225,7 @@ func TestReplyToComment(t *testing.T) {
 			t.Errorf("method = %s", r.Method)
 		}
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "reply1",
 			"snippet": map[string]any{
 				"authorDisplayName": "Me",
@@ -251,7 +251,7 @@ func TestPostComment(t *testing.T) {
 			t.Errorf("method = %s", r.Method)
 		}
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "thread1",
 			"snippet": map[string]any{
 				"videoId": "vid123",
@@ -275,7 +275,7 @@ func TestPostComment(t *testing.T) {
 func TestPostComment_error(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{"code": 400, "message": "bad request"},
 		})
 	}))
@@ -289,7 +289,7 @@ func TestPostComment_error(t *testing.T) {
 
 func TestListCaptions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{
 				map[string]any{
 					"id": "cap1",
@@ -319,7 +319,7 @@ func TestListCaptions(t *testing.T) {
 
 func TestListCaptions_empty(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 	}))
 	defer srv.Close()
 
@@ -469,7 +469,7 @@ func TestDownloadPublicTranscript(t *testing.T) {
 		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/watch":
-				json.NewEncoder(w).Encode(struct {
+				_ = json.NewEncoder(w).Encode(struct {
 					CaptionTracks []playerCaptionTrack `json:"captionTracks"`
 				}{
 					CaptionTracks: []playerCaptionTrack{
@@ -480,7 +480,7 @@ func TestDownloadPublicTranscript(t *testing.T) {
 				if r.URL.Query().Get("kind") != "asr" {
 					t.Errorf("expected kind=asr on signed URL, got %s", r.URL.RawQuery)
 				}
-				w.Write([]byte(xml))
+				_, _ = w.Write([]byte(xml))
 			default:
 				t.Errorf("unexpected path %s", r.URL.Path)
 			}
@@ -501,12 +501,12 @@ func TestDownloadPublicTranscript(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/watch":
-				w.Write([]byte(`{"playabilityStatus":{"status":"OK"}}`))
+				_, _ = w.Write([]byte(`{"playabilityStatus":{"status":"OK"}}`))
 			case "/api/timedtext":
 				if r.URL.Query().Get("lang") != "en" {
 					t.Errorf("lang = %s", r.URL.Query().Get("lang"))
 				}
-				w.Write([]byte(xml))
+				_, _ = w.Write([]byte(xml))
 			default:
 				t.Errorf("unexpected path %s", r.URL.Path)
 			}
@@ -526,7 +526,7 @@ func TestDownloadPublicTranscript(t *testing.T) {
 	t.Run("errors when nothing is available", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"playabilityStatus":{"status":"OK"}}`))
+			_, _ = w.Write([]byte(`{"playabilityStatus":{"status":"OK"}}`))
 		}))
 		defer srv.Close()
 
@@ -548,7 +548,7 @@ func TestGetMyChannel(t *testing.T) {
 		if r.URL.Query().Get("part") != "id,snippet" {
 			t.Errorf("part = %s", r.URL.Query().Get("part"))
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{
 				map[string]any{
 					"id": "UCmyowner",
@@ -573,7 +573,7 @@ func TestGetMyChannel(t *testing.T) {
 
 func TestGetMyChannel_noChannel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 	}))
 	defer srv.Close()
 
@@ -586,7 +586,7 @@ func TestGetMyChannel_noChannel(t *testing.T) {
 func TestDownloadCaption_forbiddenIncludesHint(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{
 				"code":    403,
 				"message": "forbidden",
