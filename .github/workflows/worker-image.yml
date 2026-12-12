@@ -103,8 +103,10 @@ jobs:
       - name: Summary
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          echo "### Worker image" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "${{ steps.ref.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "Make the GHCR package public before the Container Apps Job can pull it without credentials." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Worker image"
+            echo '```'
+            echo "${{ steps.ref.outputs.ref }}"
+            echo '```'
+            echo "Make the GHCR package public before the Container Apps Job can pull it without credentials."
+          } >> "$GITHUB_STEP_SUMMARY"
