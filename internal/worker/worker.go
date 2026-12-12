@@ -656,10 +656,7 @@ func (w *Worker) generate(ctx context.Context, prompt string) (string, error) {
 	if w.llmFallback == nil || !strings.Contains(w.llm.BaseURL(), "/gateway/mlflow/v1") {
 		return "", err
 	}
-	var connErr *ai.ConnectivityError
-	var statusErr *ai.HTTPStatusError
-	if !errors.As(err, &connErr) &&
-		!(errors.As(err, &statusErr) && statusErr.StatusCode == 404) {
+	if !ai.IsGatewayFallbackError(err) {
 		return "", err
 	}
 	fallbackReply, fallbackErr := w.llmFallback.Complete(ctx, messages)

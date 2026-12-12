@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/manuelgilm/tubectl/internal"
 	"github.com/manuelgilm/tubectl/internal/ai"
@@ -14,7 +13,6 @@ import (
 	"github.com/manuelgilm/tubectl/internal/youtube"
 	"github.com/spf13/cobra"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -326,10 +324,7 @@ func GenerateAnswer(cmd *cobra.Command, resolvedTemplate, model string) (string,
 	if !strings.Contains(aiClient.BaseURL(), "/gateway/mlflow/v1") {
 		return "", fmt.Errorf("AI completion failed: %w", err)
 	}
-	var connErr *ai.ConnectivityError
-	var statusErr *ai.HTTPStatusError
-	if !errors.As(err, &connErr) &&
-		!(errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusNotFound) {
+	if !ai.IsGatewayFallbackError(err) {
 		return "", fmt.Errorf("AI completion failed: %w", err)
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow gateway unavailable (%v), falling back to OpenAI\n", err)
