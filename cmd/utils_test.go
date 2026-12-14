@@ -250,6 +250,26 @@ func TestLoadOwnerClient_errorWhenNoToken(t *testing.T) {
 	}
 }
 
+func TestRenderTemplate(t *testing.T) {
+	tests := []struct {
+		name     string
+		template string
+		want     string
+	}{
+		{"single braces", "C={comment} T={transcript}", "C=hello T=world"},
+		{"double braces", "C={{comment}} T={{transcript}}", "C=hello T=world"},
+		{"mixed", "{{comment}} / {transcript}", "hello / world"},
+		{"no placeholders", "static", "static"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renderTemplate(tt.template, "hello", "world"); got != tt.want {
+				t.Errorf("renderTemplate() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func writeTestToken(t *testing.T, path string) {
 	t.Helper()
 	tok := youtube.Token{
