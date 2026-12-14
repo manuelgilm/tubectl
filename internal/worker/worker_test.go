@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -230,14 +231,14 @@ func TestBuildLLMClients(t *testing.T) {
 	})
 }
 
-func TestPromptFallback(t *testing.T) {
+func TestSystemPromptFallback(t *testing.T) {
 	ctx := context.Background()
 	logger := testLogger()
 
 	t.Run("no mlflow client", func(t *testing.T) {
 		w := &Worker{cfg: Config{PromptName: "test-prompt"}, log: logger}
-		got := w.prompt(ctx, "hello", "world", logger)
-		want := prompting.DefaultBotPromptText("hello", "world")
+		got := w.systemPrompt(ctx, "world", logger)
+		want := prompting.DefaultBotSystemText("world")
 		if got != want {
 			t.Errorf("prompt() = %q, want default prompt", got)
 		}
@@ -245,8 +246,8 @@ func TestPromptFallback(t *testing.T) {
 
 	t.Run("empty prompt name", func(t *testing.T) {
 		w := &Worker{cfg: Config{}, mlflow: mlflow.NewClient("u", "p", "http://127.0.0.1:1"), log: logger}
-		got := w.prompt(ctx, "hello", "world", logger)
-		want := prompting.DefaultBotPromptText("hello", "world")
+		got := w.systemPrompt(ctx, "world", logger)
+		want := prompting.DefaultBotSystemText("world")
 		if got != want {
 			t.Errorf("prompt() = %q, want default prompt", got)
 		}
@@ -268,8 +269,8 @@ func TestPromptFallback(t *testing.T) {
 			mlflow: mlflow.NewClient("u", "p", server.URL),
 			log:    logger,
 		}
-		got := w.prompt(ctx, "hello", "world", logger)
-		if want := "C=hello T=world"; got != want {
+		got := w.systemPrompt(ctx, "world", logger)
+		if want := "C=" + prompting.CommentInUserMessage + " T=world"; got != want {
 			t.Errorf("prompt() = %q, want %q", got, want)
 		}
 	})
@@ -285,8 +286,8 @@ func TestPromptFallback(t *testing.T) {
 			mlflow: mlflow.NewClient("u", "p", server.URL),
 			log:    logger,
 		}
-		got := w.prompt(ctx, "hello", "world", logger)
-		want := prompting.DefaultBotPromptText("hello", "world")
+		got := w.systemPrompt(ctx, "world", logger)
+		want := prompting.DefaultBotSystemText("world")
 		if got != want {
 			t.Errorf("prompt() = %q, want default prompt", got)
 		}
@@ -304,12 +305,20 @@ func TestPromptFallback(t *testing.T) {
 			mlflow: mlflow.NewClient("u", "p", server.URL),
 			log:    logger,
 		}
-		got := w.prompt(ctx, "hello", "world", logger)
-		want := prompting.DefaultBotPromptText("hello", "world")
+		got := w.systemPrompt(ctx, "world", logger)
+		want := prompting.DefaultBotSystemText("world")
 		if got != want {
 			t.Errorf("prompt() = %q, want default prompt", got)
 		}
 	})
+}
+
+func TestFormatPromptRecord(t *testing.T) {
+	got := formatPromptRecord("system text", "viewer comment")
+	want := "system text\n\n[user]\nviewer comment"
+	if got != want {
+		t.Errorf("formatPromptRecord() = %q, want %q", got, want)
+	}
 }
 
 func completionServer(t *testing.T, status int, content string) *httptest.Server {
@@ -331,7 +340,7 @@ func TestGenerate(t *testing.T) {
 
 	t.Run("no client", func(t *testing.T) {
 		w := &Worker{}
-		if _, err := w.generate(ctx, "prompt"); err == nil {
+		if _, err := w.generate(ctx, "system", "comment"); err == nil {
 			t.Fatal("expected error")
 		}
 	})
@@ -339,12 +348,43 @@ func TestGenerate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		server := completionServer(t, http.StatusOK, "reply")
 		w := &Worker{llm: ai.NewClient("key", "model").WithBaseURL(server.URL)}
-		got, err := w.generate(ctx, "prompt")
+		got, err := w.generate(ctx, "system", "comment")
 		if err != nil {
 			t.Fatalf("generate() error = %v", err)
 		}
 		if got != "reply" {
 			t.Errorf("generate() = %q, want %q", got, "reply")
+		}
+	})
+
+	t.Run("sends system and user messages", func(t *testing.T) {
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decoding request: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"reply"}}]}`))
+		}))
+		t.Cleanup(server.Close)
+
+		w := &Worker{llm: ai.NewClient("key", "model").WithBaseURL(server.URL)}
+		if _, err := w.generate(ctx, "system prompt", "viewer comment"); err != nil {
+			t.Fatalf("generate() error = %v", err)
+		}
+		if len(body.Messages) != 2 {
+			t.Fatalf("got %d messages, want 2", len(body.Messages))
+		}
+		if body.Messages[0].Role != "system" || body.Messages[0].Content != "system prompt" {
+			t.Errorf("messages[0] = %+v, want system prompt", body.Messages[0])
+		}
+		if body.Messages[1].Role != "user" || body.Messages[1].Content != "viewer comment" {
+			t.Errorf("messages[1] = %+v, want user comment", body.Messages[1])
 		}
 	})
 
@@ -355,7 +395,7 @@ func TestGenerate(t *testing.T) {
 			llm:         ai.NewClient("", "model").WithBaseURL(primary.URL + "/gateway/mlflow/v1"),
 			llmFallback: ai.NewClient("key", "model").WithBaseURL(fallback.URL),
 		}
-		got, err := w.generate(ctx, "prompt")
+		got, err := w.generate(ctx, "system", "comment")
 		if err != nil {
 			t.Fatalf("generate() error = %v", err)
 		}
@@ -371,7 +411,7 @@ func TestGenerate(t *testing.T) {
 			llm:         ai.NewClient("", "model").WithBaseURL(primary.URL + "/gateway/mlflow/v1"),
 			llmFallback: ai.NewClient("key", "model").WithBaseURL(fallback.URL),
 		}
-		if _, err := w.generate(ctx, "prompt"); err == nil {
+		if _, err := w.generate(ctx, "system", "comment"); err == nil {
 			t.Fatal("expected error for HTTP 500")
 		}
 	})

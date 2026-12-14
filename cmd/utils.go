@@ -169,23 +169,23 @@ func loadYoutubeClient(ctx context.Context, tokenPath string) (*youtube.Client, 
 	return youtube.NewClient(token), nil
 }
 
-func ResolvePromptTemplate(cmd *cobra.Command, promptName, promptFile, commentText, transcriptText string) (string, error) {
+func ResolvePromptTemplate(cmd *cobra.Command, promptName, promptFile, transcriptText string) (string, error) {
 
 	var resolvedTemplate string
 	var err error
 	switch {
 	case promptName != "":
-		resolvedTemplate, err = ResolvePromptFromMLflowRegistry(cmd, promptName, commentText, transcriptText)
+		resolvedTemplate, err = ResolvePromptFromMLflowRegistry(cmd, promptName, transcriptText)
 		if err != nil {
 			return "", err
 		}
 	case promptFile != "":
-		resolvedTemplate, err = ResolvePromptFromFile(promptFile, commentText, transcriptText)
+		resolvedTemplate, err = ResolvePromptFromFile(promptFile, transcriptText)
 		if err != nil {
 			return "", err
 		}
 	default:
-		resolvedTemplate, err = resolveBotPrompt(cmd, cmd.ErrOrStderr(), commentText, transcriptText)
+		resolvedTemplate, err = resolveBotPrompt(cmd, cmd.ErrOrStderr(), transcriptText)
 		if err != nil {
 			return "", fmt.Errorf("resolving prompt: %w", err)
 		}
@@ -193,13 +193,13 @@ func ResolvePromptTemplate(cmd *cobra.Command, promptName, promptFile, commentTe
 	return resolvedTemplate, nil
 }
 
-func ResolvePromptFromFile(promptFile, commentText, transcriptText string) (string, error) {
+func ResolvePromptFromFile(promptFile, transcriptText string) (string, error) {
 	pf, err := prompting.LoadPromptFile(promptFile)
 	if err != nil {
 		return "", fmt.Errorf("loading prompt file: %w", err)
 	}
 	rendered, err := pf.Render(map[string]string{
-		"comment":    commentText,
+		"comment":    prompting.CommentInUserMessage,
 		"transcript": transcriptText,
 	})
 	if err != nil {
@@ -208,36 +208,35 @@ func ResolvePromptFromFile(promptFile, commentText, transcriptText string) (stri
 	return rendered, nil
 }
 
-func ResolvePromptFromMLflowRegistry(cmd *cobra.Command, promptName, commentText, transcriptText string) (string, error) {
+func ResolvePromptFromMLflowRegistry(cmd *cobra.Command, promptName, transcriptText string) (string, error) {
 	mlflowClient, err := loadMlflowClient()
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow client unavailable (%v), falling back to default prompt\n", err)
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
 	registered, err := mlflowClient.GetPromptRef(cmd.Context(), promptName)
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q fetch failed (%v), falling back to default prompt\n", promptName, err)
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
 	template := registered.PromptText()
 	if template == "" {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q has no prompt text, falling back to default prompt\n", promptName)
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
-	rendered := renderTemplate(template, commentText, transcriptText)
-	return rendered, nil
+	return prompting.RenderSystemTemplate(template, transcriptText), nil
 }
 
-func resolveBotPrompt(cmd *cobra.Command, w io.Writer, commentText, transcriptText string) (string, error) {
+func resolveBotPrompt(cmd *cobra.Command, w io.Writer, transcriptText string) (string, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		_, _ = fmt.Fprintf(w, "Warning: could not load config: %v\n", err)
-		return tryLocalPrompt(Config{}, commentText, transcriptText)
+		return tryLocalPrompt(Config{}, transcriptText)
 	}
 
 	modelName := cfg.BotPrompt.AnswerCommentModel
 	if modelName == "" {
-		return tryLocalPrompt(cfg, commentText, transcriptText)
+		return tryLocalPrompt(cfg, transcriptText)
 	}
 
 	mlflowClient, err := loadMlflowClient()
@@ -252,19 +251,18 @@ func resolveBotPrompt(cmd *cobra.Command, w io.Writer, commentText, transcriptTe
 			if template == "" {
 				_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q has empty text, falling back to local prompt\n", modelName)
 			} else {
-				rendered := renderTemplate(template, commentText, transcriptText)
-				return rendered, nil
+				return prompting.RenderSystemTemplate(template, transcriptText), nil
 			}
 		}
 	}
 
-	return tryLocalPrompt(cfg, commentText, transcriptText)
+	return tryLocalPrompt(cfg, transcriptText)
 }
 
-func tryLocalPrompt(cfg Config, commentText, transcriptText string) (string, error) {
+func tryLocalPrompt(cfg Config, transcriptText string) (string, error) {
 	home, err := TubeCtlHome()
 	if err != nil {
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
 
 	modelName := cfg.BotPrompt.AnswerCommentModel
@@ -277,15 +275,15 @@ func tryLocalPrompt(cfg Config, commentText, transcriptText string) (string, err
 
 	pf, err := prompting.LoadPromptFile(filepath.Join(home, "prompts", modelName+".yaml"))
 	if err != nil {
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
 
 	rendered, err := pf.Render(map[string]string{
-		"comment":    commentText,
+		"comment":    prompting.CommentInUserMessage,
 		"transcript": transcriptText,
 	})
 	if err != nil {
-		return prompting.DefaultBotPromptText(commentText, transcriptText), nil
+		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
 
 	return rendered, nil
@@ -303,10 +301,8 @@ func ResolveComment(cmd *cobra.Command, commentID string) (string, error) {
 	return commentText, nil
 }
 
-func GenerateAnswer(cmd *cobra.Command, resolvedTemplate, model string) (string, error) {
-	messages := []ai.Message{
-		{Role: "system", Content: resolvedTemplate},
-	}
+func GenerateAnswer(cmd *cobra.Command, systemPrompt, commentText, model string) (string, error) {
+	messages := prompting.BuildBotMessages(systemPrompt, commentText)
 
 	aiClient, err := loadOpenAIClient(cmd.Context(), model)
 	if err != nil {
@@ -364,10 +360,6 @@ func replyComment(cmd *cobra.Command, commentID, reply string, autoApprove bool)
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Reply posted (ID: %s)\n", posted.ID)
 	fmt.Println(reply)
 	return nil
-}
-
-func renderTemplate(template, commentText, transcriptText string) string {
-	return prompting.RenderTemplate(template, commentText, transcriptText)
 }
 
 func openDB() (*sql.DB, error) {
