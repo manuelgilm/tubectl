@@ -175,6 +175,10 @@ The worker loads its system prompt from the MLflow prompt registry using
 server is unavailable or the prompt cannot be fetched, it falls back to the
 built-in prompt in `internal/prompting/bot.go`.
 
+Each completion is sent as a system message (prompt plus transcript) and a user
+message (the viewer comment). The comment placeholder in the template is
+rendered as a marker in the system message.
+
 Because the YAML is baked into the image, changing the video list requires a new
 image build and deployment; editing the file in the repository alone is not
 enough.

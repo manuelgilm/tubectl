@@ -28,8 +28,21 @@ If there is no transcript provide consider the request a "general request" and b
 `, commentText, transcriptText)
 }
 
-func BuildMessagesYTBot(text string, transcript string) ([]ai.Message, error) {
+// DefaultBotSystemText is the built-in system prompt: it carries the persona,
+// guidelines, and transcript, but not the viewer comment.
+func DefaultBotSystemText(transcriptText string) string {
+	return DefaultBotPromptText(CommentInUserMessage, transcriptText)
+}
+
+// BuildBotMessages builds the standard chat request: instructions and context
+// in the system message, the untrusted viewer comment in the user message.
+func BuildBotMessages(systemText, commentText string) []ai.Message {
 	return []ai.Message{
-		{Role: "system", Content: DefaultBotPromptText(text, transcript)},
-	}, nil
+		{Role: "system", Content: systemText},
+		{Role: "user", Content: commentText},
+	}
+}
+
+func BuildMessagesYTBot(text string, transcript string) ([]ai.Message, error) {
+	return BuildBotMessages(DefaultBotSystemText(transcript), text), nil
 }

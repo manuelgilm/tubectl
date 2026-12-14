@@ -49,3 +49,14 @@ func TestRenderTemplate(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderSystemTemplate(t *testing.T) {
+	got := RenderSystemTemplate("C={{comment}} T={{transcript}}", "world")
+	want := "C=" + CommentInUserMessage + " T=world"
+	if got != want {
+		t.Errorf("RenderSystemTemplate() = %q, want %q", got, want)
+	}
+	if strings.Contains(got, "{{") || strings.Contains(got, "}}") {
+		t.Errorf("RenderSystemTemplate() left double braces: %q", got)
+	}
+}
