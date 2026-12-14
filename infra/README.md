@@ -467,7 +467,7 @@ flowchart TD
 existing video:
 
 ```sql
-DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+DELETE FROM cursors WHERE scope = 'video:<video-id>';
 ```
 
 Deleting a cursor does not delete comments, transcripts, or reply history. The
@@ -543,6 +543,10 @@ az containerapp job start \
 ```
 
 ## 6. GitHub Actions
+
+`.github/workflows/worker-image.yml` is the CI entry point: it calls `ci.yml`
+and `security.yml` in parallel and builds the worker image only on `main`.
+The infrastructure workflow below is separate and remains manual.
 
 `.github/workflows/infra.yml` handles the deployment:
 

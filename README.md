@@ -208,6 +208,9 @@ YouTube automations powered by AI.
 8. `--prompt-file`: use a custom YAML prompt file instead of the default prompt
 9. `--prompt-name`: fetch a prompt from the MLflow registry by name (takes precedence over `--prompt-file`)
 
+MLflow prompt templates may use `{{comment}}`/`{{transcript}}` (MLflow style)
+or `{comment}`/`{transcript}` (local prompt files); both are rendered.
+
 #### Custom Prompt Files
 
 YAML prompt files should define a `template` string and a `vars` list:
@@ -273,7 +276,7 @@ See the [worker execution flow](infra/README.md#worker-execution-flow),
 the cursor:
 
 ```sql
-DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+DELETE FROM cursors WHERE scope = 'video:<video-id>';
 ```
 
 `MAX_PAGES` caps pages per run. When the cap is reached, the cursor is set to
@@ -296,8 +299,9 @@ Configuration is environment-driven: `DATABASE_URL` (local development),
 The hosted worker reads the Postgres URL from the Key Vault secret
 `database-url`. `PROMPT_NAME` is an MLflow prompt reference such as
 `sama_bot_system_prompt@champion`; if the MLflow server is unavailable, the
-worker falls back to its built-in prompt. See `infra/README.md` for the
-deployment flow.
+worker falls back to its built-in prompt. The prompt template may use
+`{{comment}}`/`{{transcript}}` or `{comment}`/`{transcript}`. See
+`infra/README.md` for the deployment flow.
 
 The worker reads the following Key Vault secrets by name:
 
@@ -430,6 +434,13 @@ Comment replies are handled exclusively by the hosted Container Apps worker.
 There is no GitHub Actions reply workflow. See the `tubectl worker` section and
 [`infra/README.md`](infra/README.md) for the deployment and runtime flow.
 
+### CI and image pipeline
+
+`.github/workflows/worker-image.yml` is the CI entry point. It runs `ci.yml`
+and `security.yml` in parallel and builds and pushes the worker image only on
+`main`, after both succeed. The image build is skipped on `dev` and pull
+requests.
+
 ### Release workflow
 
 Releases are driven by the `version` file at the repository root. Merging a
@@ -501,7 +512,7 @@ applies when the video has no cursor.
   `az containerapp job update --set-env-vars BACKFILL_DAYS=...`.
 - Delete the cursor to force a new scan:
   ```sql
-  DELETE FROM dbo.cursors WHERE scope = 'video:<video-id>';
+  DELETE FROM cursors WHERE scope = 'video:<video-id>';
   ```
 - Check `MAX_PAGES`; the worker continues from the oldest processed comment on
   the next run when it reaches the cap.
@@ -511,6 +522,7 @@ applies when the video has no cursor.
 A `404 SecretNotFound` means the secret name is missing. The worker requires:
 
 ```text
+database-url
 youtube-client-id
 youtube-client-secret
 youtube-refresh-token

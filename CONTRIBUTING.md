@@ -41,6 +41,18 @@ make build             # tests, then build ./bin/tubectl
 For workflow changes, run [`actionlint`](https://github.com/rhysd/actionlint)
 on the files you touched.
 
+## CI
+
+Pull requests run the `Worker image` pipeline, which calls:
+
+- `CI`: formatting, `go mod tidy`, `go vet`, tests against Postgres, build,
+  and coverage gates (40% total, 60% for `internal/storage/postgres`).
+- `Security`: gitleaks, CodeQL, and dependency review.
+
+The image build runs only on `main`, after both checks succeed.
+
+Run `golangci-lint` and `actionlint` locally before opening a pull request.
+
 ## Pull request process
 
 1. Fork the repository or create a topic branch.
