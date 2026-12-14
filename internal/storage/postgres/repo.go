@@ -270,6 +270,19 @@ func (r *Repo) MarkFailed(ctx context.Context, commentID, errMessage string, nex
 	return nil
 }
 
+// MarkSkipped parks a reply job permanently, for cases that cannot succeed on
+// retry (for example, the parent comment was deleted).
+func (r *Repo) MarkSkipped(ctx context.Context, commentID, reason string) error {
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE reply_jobs
+		SET state = 'skipped', last_error = $2, next_attempt_at = NULL, updated_at = now()
+		WHERE comment_id = $1`, commentID, reason)
+	if err != nil {
+		return fmt.Errorf("mark skipped %s: %w", commentID, err)
+	}
+	return nil
+}
+
 func (r *Repo) RequeuePosting(ctx context.Context, commentID, state string) error {
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE reply_jobs

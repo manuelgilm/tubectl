@@ -3,6 +3,7 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -214,8 +215,16 @@ func TestDeleteComment_error(t *testing.T) {
 	defer srv.Close()
 
 	c := newTestClient(srv)
-	if err := c.DeleteComment(context.Background(), "cmt1"); err == nil {
+	err := c.DeleteComment(context.Background(), "cmt1")
+	if err == nil {
 		t.Fatal("expected error")
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %T", err)
+	}
+	if apiErr.Code != http.StatusNotFound {
+		t.Errorf("code = %d, want 404", apiErr.Code)
 	}
 }
 

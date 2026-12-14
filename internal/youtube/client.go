@@ -575,6 +575,18 @@ func selectPlayerTrack(tracks []playerCaptionTrack, language string) *playerCapt
 	return asr
 }
 
+// APIError is a structured error returned by the YouTube Data API. It carries
+// the API status code so callers can react to specific failures (for example,
+// a 404 for a deleted comment).
+type APIError struct {
+	Code    int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("youtube api error %d: %s", e.Code, e.Message)
+}
+
 // youtubeAPIError parses a YouTube API error response into a Go error.
 func youtubeAPIError(resp *http.Response) error {
 	var apiErr struct {
@@ -586,7 +598,7 @@ func youtubeAPIError(resp *http.Response) error {
 	if decodeErr := json.NewDecoder(resp.Body).Decode(&apiErr); decodeErr != nil {
 		return fmt.Errorf("youtube api error (status %d, could not parse body: %w)", resp.StatusCode, decodeErr)
 	}
-	return fmt.Errorf("youtube api error %d: %s", apiErr.Error.Code, apiErr.Error.Message)
+	return &APIError{Code: apiErr.Error.Code, Message: apiErr.Error.Message}
 }
 
 // selectTrack picks the best caption track: manual > asr, filtered by language.
