@@ -259,7 +259,7 @@ func TestPromptFallback(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"registered_model":{"latest_versions":[{"version":"1","tags":[{"key":"mlflow.prompt.text","value":"C={comment} T={transcript}"}]}]}}`))
+			_, _ = w.Write([]byte(`{"registered_model":{"latest_versions":[{"version":"1","tags":[{"key":"mlflow.prompt.text","value":"C={{comment}} T={{transcript}}"}]}]}}`))
 		}))
 		t.Cleanup(server.Close)
 

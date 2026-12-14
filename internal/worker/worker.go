@@ -634,10 +634,7 @@ func (w *Worker) prompt(ctx context.Context, comment, transcript string, logger 
 		if err != nil {
 			logger.Warn("could not load MLflow prompt; using default", "prompt", w.cfg.PromptName, "error", err)
 		} else if template := registered.PromptText(); template != "" {
-			return strings.NewReplacer(
-				"{comment}", comment,
-				"{transcript}", transcript,
-			).Replace(template)
+			return prompting.RenderTemplate(template, comment, transcript)
 		}
 	}
 	return prompting.DefaultBotPromptText(comment, transcript)

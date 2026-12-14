@@ -367,8 +367,7 @@ func replyComment(cmd *cobra.Command, commentID, reply string, autoApprove bool)
 }
 
 func renderTemplate(template, commentText, transcriptText string) string {
-	r := strings.NewReplacer("{comment}", commentText, "{transcript}", transcriptText)
-	return r.Replace(template)
+	return prompting.RenderTemplate(template, commentText, transcriptText)
 }
 
 func openDB() (*sql.DB, error) {
