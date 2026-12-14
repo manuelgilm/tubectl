@@ -86,7 +86,7 @@ available, with an OpenAI fallback.
 - `--auto-approve`: skip confirmation, post immediately
 - `--only-print`: generate the reply but do not post
 - `--prompt-file`: use a custom YAML prompt template instead of the default
-- `--prompt-name`: fetch a prompt from the MLflow registry by name (takes precedence over `--prompt-file`; templates may use `{{comment}}`/`{{transcript}}` or `{comment}`/`{transcript}`)
+- `--prompt-name`: fetch a prompt from the MLflow registry by name (takes precedence over `--prompt-file`; templates may use `{{comment}}`/`{{transcript}}` or `{comment}`/`{transcript}`. The comment placeholder becomes a marker in the system prompt, and the comment is sent as the user message)
 - `--model`: gateway endpoint or OpenAI model
 - `--transcript-language`: transcript language (default `en`)
 

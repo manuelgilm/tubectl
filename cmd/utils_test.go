@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manuelgilm/tubectl/internal/prompting"
 	"github.com/manuelgilm/tubectl/internal/youtube"
 	"github.com/spf13/cobra"
 )
@@ -25,15 +26,18 @@ func TestResolvePromptFromMLflowRegistry_FallsBackToDefault(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetErr(&bytes.Buffer{})
 
-	template, err := ResolvePromptFromMLflowRegistry(cmd, "sama_bot_system_prompt", "hello comment", "transcript text")
+	template, err := ResolvePromptFromMLflowRegistry(cmd, "sama_bot_system_prompt", "transcript text")
 	if err != nil {
 		t.Fatalf("expected fallback without error, got: %v", err)
 	}
 	if !strings.Contains(template, "Gilsama-Bot") {
 		t.Errorf("expected fallback to default prompt, got: %s", template)
 	}
-	if !strings.Contains(template, "hello comment") {
-		t.Errorf("expected comment text in template, got: %s", template)
+	if !strings.Contains(template, prompting.CommentInUserMessage) {
+		t.Errorf("expected comment marker in system prompt, got: %s", template)
+	}
+	if !strings.Contains(template, "transcript text") {
+		t.Errorf("expected transcript in system prompt, got: %s", template)
 	}
 }
 
@@ -127,7 +131,7 @@ func TestGenerateAnswer_ServerResponded_NoFallback(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
 
-	_, err := GenerateAnswer(cmd, "resolved template", "gpt-4o-mini")
+	_, err := GenerateAnswer(cmd, "resolved template", "viewer comment", "gpt-4o-mini")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -160,7 +164,7 @@ func TestGenerateAnswer_GatewayEndpointNotFound_FallsBackToOpenAI(t *testing.T) 
 	cmd.SetErr(&stderr)
 	cmd.SetContext(context.Background())
 
-	_, err := GenerateAnswer(cmd, "resolved template", "gpt-4o-mini")
+	_, err := GenerateAnswer(cmd, "resolved template", "viewer comment", "gpt-4o-mini")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -189,12 +193,56 @@ func TestGenerateAnswer_Connectivity_FallsBackToOpenAI(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
 
-	_, err := GenerateAnswer(cmd, "resolved template", "gpt-4o-mini")
+	_, err := GenerateAnswer(cmd, "resolved template", "viewer comment", "gpt-4o-mini")
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	if !strings.Contains(err.Error(), "OPENAI_API_KEY") {
 		t.Errorf("expected fallback to OpenAI (missing key error), got: %v", err)
+	}
+}
+
+func TestGenerateAnswer_SendsSystemAndUserMessages(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("MLFLOW_TRACKING_USERNAME", "user")
+	t.Setenv("MLFLOW_TRACKING_PASSWORD", "pass")
+
+	var body struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"reply"}}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("MLFLOW_SERVER_URL", srv.URL)
+
+	cmd := &cobra.Command{}
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetContext(context.Background())
+
+	reply, err := GenerateAnswer(cmd, "resolved template", "viewer comment", "gpt-4o-mini")
+	if err != nil {
+		t.Fatalf("GenerateAnswer() error = %v", err)
+	}
+	if reply != "reply" {
+		t.Errorf("GenerateAnswer() = %q, want reply", reply)
+	}
+	if len(body.Messages) != 2 {
+		t.Fatalf("got %d messages, want 2", len(body.Messages))
+	}
+	if body.Messages[0].Role != "system" || body.Messages[0].Content != "resolved template" {
+		t.Errorf("messages[0] = %+v, want system template", body.Messages[0])
+	}
+	if body.Messages[1].Role != "user" || body.Messages[1].Content != "viewer comment" {
+		t.Errorf("messages[1] = %+v, want user comment", body.Messages[1])
 	}
 }
 
@@ -247,26 +295,6 @@ func TestLoadOwnerClient_errorWhenNoToken(t *testing.T) {
 
 	if _, err := loadOwnerClient(context.Background()); err == nil {
 		t.Fatal("expected error when no token exists")
-	}
-}
-
-func TestRenderTemplate(t *testing.T) {
-	tests := []struct {
-		name     string
-		template string
-		want     string
-	}{
-		{"single braces", "C={comment} T={transcript}", "C=hello T=world"},
-		{"double braces", "C={{comment}} T={{transcript}}", "C=hello T=world"},
-		{"mixed", "{{comment}} / {transcript}", "hello / world"},
-		{"no placeholders", "static", "static"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := renderTemplate(tt.template, "hello", "world"); got != tt.want {
-				t.Errorf("renderTemplate() = %q, want %q", got, tt.want)
-			}
-		})
 	}
 }
 

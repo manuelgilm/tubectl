@@ -209,7 +209,9 @@ YouTube automations powered by AI.
 9. `--prompt-name`: fetch a prompt from the MLflow registry by name (takes precedence over `--prompt-file`)
 
 MLflow prompt templates may use `{{comment}}`/`{{transcript}}` (MLflow style)
-or `{comment}`/`{transcript}` (local prompt files); both are rendered.
+or `{comment}`/`{transcript}` (local prompt files); both are rendered. The
+comment placeholder becomes a marker in the system prompt; the viewer comment
+is sent as a separate user message.
 
 #### Custom Prompt Files
 
@@ -217,15 +219,15 @@ YAML prompt files should define a `template` string and a `vars` list:
 
 ```yaml
 template: |
-  You are a helpful assistant. Reply to this comment:
-  {comment}
+  You are a helpful assistant. Reply to the viewer comment provided in the
+  user message.
   Video context: {transcript}
 vars:
-  - comment
   - transcript
 ```
 
-Use with `--prompt-file path/to/prompt.yaml`.
+Use with `--prompt-file path/to/prompt.yaml`. `{comment}` is still accepted, but
+it renders as a marker: the real comment is always sent as the user message.
 
 ### `tubectl worker`
 
@@ -300,8 +302,9 @@ The hosted worker reads the Postgres URL from the Key Vault secret
 `database-url`. `PROMPT_NAME` is an MLflow prompt reference such as
 `sama_bot_system_prompt@champion`; if the MLflow server is unavailable, the
 worker falls back to its built-in prompt. The prompt template may use
-`{{comment}}`/`{{transcript}}` or `{comment}`/`{transcript}`. See
-`infra/README.md` for the deployment flow.
+`{{comment}}`/`{{transcript}}` or `{comment}`/`{transcript}`. Requests are sent
+as a system message (prompt and transcript) plus a user message (the viewer
+comment). See `infra/README.md` for the deployment flow.
 
 The worker reads the following Key Vault secrets by name:
 

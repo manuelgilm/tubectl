@@ -471,8 +471,9 @@ func (w *Worker) processReplies(ctx context.Context, logger *slog.Logger) (int, 
 		promptText := ""
 		if job.State == "pending" || strings.TrimSpace(draft) == "" {
 			transcript := w.transcript(ctx, comment.VideoID, jobLog)
-			promptText = w.prompt(ctx, comment.Body, transcript, jobLog)
-			draft, err = w.generate(ctx, promptText)
+			systemText := w.systemPrompt(ctx, transcript, jobLog)
+			promptText = formatPromptRecord(systemText, comment.Body)
+			draft, err = w.generate(ctx, systemText, comment.Body)
 			if err != nil {
 				w.failJob(ctx, job, err, promptText, jobLog)
 				failed++
@@ -628,23 +629,31 @@ func (w *Worker) transcript(ctx context.Context, videoID string, logger *slog.Lo
 	return content
 }
 
-func (w *Worker) prompt(ctx context.Context, comment, transcript string, logger *slog.Logger) string {
+// systemPrompt builds the system message: persona, guidelines, and transcript.
+// The viewer comment is sent separately as the user message.
+func (w *Worker) systemPrompt(ctx context.Context, transcript string, logger *slog.Logger) string {
 	if w.mlflow != nil && w.cfg.PromptName != "" {
 		registered, err := w.mlflow.GetPromptRef(ctx, w.cfg.PromptName)
 		if err != nil {
 			logger.Warn("could not load MLflow prompt; using default", "prompt", w.cfg.PromptName, "error", err)
 		} else if template := registered.PromptText(); template != "" {
-			return prompting.RenderTemplate(template, comment, transcript)
+			return prompting.RenderSystemTemplate(template, transcript)
 		}
 	}
-	return prompting.DefaultBotPromptText(comment, transcript)
+	return prompting.DefaultBotSystemText(transcript)
 }
 
-func (w *Worker) generate(ctx context.Context, prompt string) (string, error) {
+// formatPromptRecord stores both messages in reply_attempts.prompt_text so the
+// audit trail reflects what the model saw.
+func formatPromptRecord(system, comment string) string {
+	return system + "\n\n[user]\n" + comment
+}
+
+func (w *Worker) generate(ctx context.Context, system, comment string) (string, error) {
 	if w.llm == nil {
 		return "", fmt.Errorf("no LLM client configured")
 	}
-	messages := []ai.Message{{Role: "system", Content: prompt}}
+	messages := prompting.BuildBotMessages(system, comment)
 	reply, err := w.llm.Complete(ctx, messages)
 	if err == nil {
 		return truncateReply(reply), nil

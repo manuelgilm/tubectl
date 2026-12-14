@@ -44,11 +44,11 @@ or --only-print to just display the reply without posting.`,
 		if err != nil {
 			return err
 		}
-		resolvedTemplate, err := ResolvePromptTemplate(cmd, answerCommentArgs.promptName, answerCommentArgs.promptFile, commentText, transcript)
+		resolvedTemplate, err := ResolvePromptTemplate(cmd, answerCommentArgs.promptName, answerCommentArgs.promptFile, transcript)
 		if err != nil {
 			return err
 		}
-		reply, err := GenerateAnswer(cmd, resolvedTemplate, answerCommentArgs.model)
+		reply, err := GenerateAnswer(cmd, resolvedTemplate, commentText, answerCommentArgs.model)
 		if err != nil {
 			return err
 		}
