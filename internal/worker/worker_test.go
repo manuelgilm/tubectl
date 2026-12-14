@@ -3,6 +3,8 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"github.com/manuelgilm/tubectl/internal/mlflow"
 	"github.com/manuelgilm/tubectl/internal/prompting"
 	"github.com/manuelgilm/tubectl/internal/storage/postgres"
+	"github.com/manuelgilm/tubectl/internal/youtube"
 )
 
 func testLogger() *slog.Logger {
@@ -311,6 +314,22 @@ func TestSystemPromptFallback(t *testing.T) {
 			t.Errorf("prompt() = %q, want default prompt", got)
 		}
 	})
+}
+
+func TestIsDeletedCommentError(t *testing.T) {
+	if !isDeletedCommentError(&youtube.APIError{Code: 404, Message: "not found"}) {
+		t.Error("expected direct 404 APIError to be a deleted-comment error")
+	}
+	wrapped := fmt.Errorf("replying: %w", &youtube.APIError{Code: 404, Message: "not found"})
+	if !isDeletedCommentError(wrapped) {
+		t.Error("expected wrapped 404 APIError to be a deleted-comment error")
+	}
+	if isDeletedCommentError(&youtube.APIError{Code: 500, Message: "boom"}) {
+		t.Error("500 must not be treated as a deleted comment")
+	}
+	if isDeletedCommentError(errors.New("unrelated")) {
+		t.Error("generic error must not be treated as a deleted comment")
+	}
 }
 
 func TestFormatPromptRecord(t *testing.T) {
