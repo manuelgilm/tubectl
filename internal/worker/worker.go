@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -522,6 +523,17 @@ func (w *Worker) processReplies(ctx context.Context, logger *slog.Logger) (int, 
 				continue
 			}
 			job.Draft = sql.NullString{String: draft, Valid: draft != ""}
+			if isDeletedCommentError(err) {
+				// The comment was deleted upstream; retrying cannot succeed.
+				if serr := w.repo.MarkSkipped(ctx, comment.ID, err.Error()); serr != nil {
+					jobLog.Error("could not mark reply skipped", "error", serr)
+				} else if serr := w.repo.SaveReplyAttempt(ctx, comment.ID, job.Attempts+1, "skipped",
+					w.cfg.Model, w.promptRef, promptText, draft, err.Error()); serr != nil {
+					jobLog.Warn("could not save skipped attempt", "error", serr)
+				}
+				jobLog.Warn("comment no longer exists; skipping reply", "error", err)
+				continue
+			}
 			w.failJob(ctx, job, err, promptText, jobLog)
 			failed++
 			continue
@@ -670,6 +682,13 @@ func (w *Worker) generate(ctx context.Context, system, comment string) (string, 
 		return "", fallbackErr
 	}
 	return truncateReply(fallbackReply), nil
+}
+
+// isDeletedCommentError reports whether the YouTube API rejected the reply
+// because the parent comment no longer exists.
+func isDeletedCommentError(err error) bool {
+	var apiErr *youtube.APIError
+	return errors.As(err, &apiErr) && apiErr.Code == http.StatusNotFound
 }
 
 func parseYouTubeTime(value string) (time.Time, error) {
