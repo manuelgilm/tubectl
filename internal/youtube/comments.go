@@ -5,6 +5,7 @@ type CommentThread struct {
 	ID      string `json:"id"`
 	Snippet struct {
 		VideoID         string `json:"videoId"`
+		TotalReplyCount int    `json:"totalReplyCount"`
 		TopLevelComment struct {
 			ID      string `json:"id"`
 			Snippet struct {
