@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/manuelgilm/tubectl/internal"
 	"github.com/manuelgilm/tubectl/internal/ai"
-	"github.com/manuelgilm/tubectl/internal/mlflow"
+	"github.com/manuelgilm/tubectl/internal/mlflowauth"
 	"github.com/manuelgilm/tubectl/internal/prompting"
 	"github.com/manuelgilm/tubectl/internal/storage"
 	"github.com/manuelgilm/tubectl/internal/youtube"
@@ -85,7 +86,7 @@ func resolveMLflowCreds() (mlflowCreds, error) {
 		if err != nil {
 			return mlflowCreds{}, err
 		}
-		creds, err := mlflow.LoadCredentials(filepath.Join(home, "auth", "mlflow.json"))
+		creds, err := mlflowauth.LoadCredentials(filepath.Join(home, "auth", "mlflow.json"))
 		if err != nil {
 			return mlflowCreds{}, fmt.Errorf("MLflow credentials not found. Set MLFLOW_TRACKING_USERNAME/MLFLOW_TRACKING_PASSWORD env vars or run 'tubectl auth mlflow --username <user> --password <pass>'")
 		}
@@ -125,7 +126,10 @@ func loadMlflowClient() (*mlflow.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return mlflow.NewClient(creds.username, creds.password, creds.serverURL), nil
+	return mlflow.New(
+		mlflow.WithTrackingURI(creds.serverURL),
+		mlflow.WithBasicAuth(creds.username, creds.password),
+	)
 }
 
 func loadClient(ctx context.Context) (*youtube.Client, error) {
@@ -214,12 +218,11 @@ func ResolvePromptFromMLflowRegistry(cmd *cobra.Command, promptName, transcriptT
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow client unavailable (%v), falling back to default prompt\n", err)
 		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
-	registered, err := mlflowClient.GetPromptRef(cmd.Context(), promptName)
+	template, err := mlflowClient.Prompts.Load(cmd.Context(), promptName)
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q fetch failed (%v), falling back to default prompt\n", promptName, err)
 		return prompting.DefaultBotSystemText(transcriptText), nil
 	}
-	template := registered.PromptText()
 	if template == "" {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: MLflow prompt %q has no prompt text, falling back to default prompt\n", promptName)
 		return prompting.DefaultBotSystemText(transcriptText), nil
@@ -243,16 +246,13 @@ func resolveBotPrompt(cmd *cobra.Command, w io.Writer, transcriptText string) (s
 	if err != nil {
 		_, _ = fmt.Fprintf(w, "Warning: MLflow client unavailable (%v), falling back to local prompt\n", err)
 	} else {
-		registered, err := mlflowClient.GetPromptRef(cmd.Context(), modelName)
+		template, err := mlflowClient.Prompts.Load(cmd.Context(), modelName)
 		if err != nil {
 			_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q fetch failed (%v), falling back to local prompt\n", modelName, err)
+		} else if template == "" {
+			_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q has empty text, falling back to local prompt\n", modelName)
 		} else {
-			template := registered.PromptText()
-			if template == "" {
-				_, _ = fmt.Fprintf(w, "Warning: MLflow prompt %q has empty text, falling back to local prompt\n", modelName)
-			} else {
-				return prompting.RenderSystemTemplate(template, transcriptText), nil
-			}
+			return prompting.RenderSystemTemplate(template, transcriptText), nil
 		}
 	}
 

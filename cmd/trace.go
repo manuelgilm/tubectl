@@ -7,7 +7,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/manuelgilm/tubectl/internal/mlflow"
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/spf13/cobra"
 )
 
@@ -23,11 +23,7 @@ var (
 )
 
 func loadTraceClient() (*mlflow.Client, error) {
-	creds, err := resolveMLflowCreds()
-	if err != nil {
-		return nil, err
-	}
-	return mlflow.NewClient(creds.serverURL, creds.username, creds.password), nil
+	return loadMlflowClient()
 }
 
 var traceGetCmd = &cobra.Command{
@@ -49,7 +45,7 @@ server. The trace ID is the "request id" shown by the MLflow UI
 		if err != nil {
 			return fmt.Errorf("loading MLflow client: %w", err)
 		}
-		tr, err := client.GetTrace(cmd.Context(), traceID)
+		tr, err := client.Traces.Get(cmd.Context(), traceID)
 		if err != nil {
 			return fmt.Errorf("getting trace %s: %w", traceID, err)
 		}
@@ -74,24 +70,35 @@ Use --max-results to control the page size (default 20, max 500).`,
 		if err != nil {
 			return err
 		}
-		items, err := client.ListTraces(cmd.Context(), []string{experimentID}, traceListArgs.maxResults)
+		maxResults := traceListArgs.maxResults
+		if maxResults <= 0 {
+			maxResults = 20
+		}
+		if maxResults > 500 {
+			maxResults = 500
+		}
+		resp, err := client.Traces.Search(cmd.Context(), &mlflow.TraceSearchRequest{
+			Locations: []mlflow.TraceLocation{{
+				Type:             "MLFLOW_EXPERIMENT",
+				MlflowExperiment: mlflow.TraceLocationExperiment{ExperimentID: experimentID},
+			}},
+			MaxResults: maxResults,
+			OrderBy:    []string{"timestamp_ms DESC"},
+		})
 		if err != nil {
 			return fmt.Errorf("listing traces: %w", err)
 		}
-		if len(items) == 0 {
+		if len(resp.Traces) == 0 {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No traces found.")
 			return nil
 		}
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(w, "TRACE ID\tSTATE\tCREATED\tDURATION\tTAGS")
-		for _, it := range items {
-			created := time.UnixMilli(it.TimestampMS).Format(time.RFC3339)
-			duration := ""
-			if it.ExecutionTimeMS > 0 {
-				duration = fmt.Sprintf("%dms", it.ExecutionTimeMS)
-			}
-			tagStr := joinTags(it.Tags)
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", it.RequestID, it.Status, created, duration, tagStr)
+		for _, it := range resp.Traces {
+			created := formatTraceTime(it.RequestTime)
+			duration := it.ExecutionDuration
+			tagStr := joinTagsMap(it.Tags)
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", it.TraceID, it.State, created, duration, tagStr)
 		}
 		return w.Flush()
 	},
@@ -162,7 +169,7 @@ func resolveExperimentID(cmd *cobra.Command, client *mlflow.Client, nameOrID, fa
 	if isAllDigits(nameOrID) {
 		return nameOrID, nil
 	}
-	id, err := client.ExperimentIDByName(cmd.Context(), nameOrID)
+	id, err := client.Experiments.IDByName(cmd.Context(), nameOrID)
 	if err != nil {
 		return "", fmt.Errorf("resolving experiment %q: %w", nameOrID, err)
 	}
@@ -186,13 +193,25 @@ func spanStatus(s mlflow.Span) string {
 		return "UNSET"
 	}
 	switch s.Status.Code {
-	case 1:
+	case "STATUS_CODE_OK":
 		return "OK"
-	case 2:
+	case "STATUS_CODE_ERROR":
 		return "ERROR"
-	default:
+	case "", "STATUS_CODE_UNSET":
 		return "UNSET"
+	default:
+		return s.Status.Code
 	}
+}
+
+// formatTraceTime normalizes a V3 trace request_time (RFC3339, sometimes with
+// nanoseconds) to a plain RFC3339 timestamp for display.
+func formatTraceTime(requestTime string) string {
+	t, err := time.Parse(time.RFC3339Nano, requestTime)
+	if err != nil {
+		return requestTime
+	}
+	return t.Format(time.RFC3339)
 }
 
 func formatNanoDuration(start, end int64) string {
@@ -204,18 +223,6 @@ func formatNanoDuration(start, end int64) string {
 		return fmt.Sprintf("%dms", ms)
 	}
 	return fmt.Sprintf("%.2fs", float64(ms)/1000)
-}
-
-func joinTags(tags []mlflow.KV) string {
-	if len(tags) == 0 {
-		return ""
-	}
-	sort.Slice(tags, func(i, j int) bool { return tags[i].Key < tags[j].Key })
-	parts := make([]string, 0, len(tags))
-	for _, t := range tags {
-		parts = append(parts, t.Key+"="+t.Value)
-	}
-	return strings.Join(parts, ", ")
 }
 
 func joinTagsMap(tags map[string]string) string {

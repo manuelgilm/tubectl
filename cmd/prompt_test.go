@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/manuelgilm/tubectl/internal/mlflow"
+	"github.com/manuelgilm/tubectl/internal/mlflowauth"
 )
 
 func TestLoadMlflowClient_withEnvVars(t *testing.T) {
@@ -29,7 +29,7 @@ func TestLoadMlflowClient_fallbackToCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := mlflow.SaveCredentials(credsPath, &mlflow.Credentials{
+	if err := mlflowauth.SaveCredentials(credsPath, &mlflowauth.Credentials{
 		Username: "file-user",
 		Password: "file-pass",
 	}); err != nil {
@@ -68,7 +68,7 @@ func writeTestMlflowCreds(t *testing.T, home string) {
 	if err := os.MkdirAll(credsDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := mlflow.SaveCredentials(filepath.Join(credsDir, "mlflow.json"), &mlflow.Credentials{
+	if err := mlflowauth.SaveCredentials(filepath.Join(credsDir, "mlflow.json"), &mlflowauth.Credentials{
 		Username:  "file-user",
 		Password:  "file-pass",
 		ServerURL: "https://file.example.com",

@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/spf13/cobra"
 )
 
@@ -26,12 +29,14 @@ var listPromptsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		registeredPrompts, err := client.ListPrompts(cmd.Context())
+		resp, err := client.Registry.ModelVersions(cmd.Context(), mlflow.ModelVersionSearchRequest{
+			Filter: `tag.mlflow.prompt.is_prompt = "true"`,
+		})
 		if err != nil {
 			return err
 		}
 
-		bytes, err := json.MarshalIndent(registeredPrompts, "", "  ")
+		bytes, err := json.MarshalIndent(resp.ModelVersions, "", "  ")
 		if err != nil {
 			return err
 		}
@@ -51,7 +56,7 @@ var getPromptCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		registeredPrompt, err := client.GetPromptRef(cmd.Context(), getPromptArgs.name)
+		registeredPrompt, err := loadPromptRef(cmd.Context(), client, getPromptArgs.name)
 		if err != nil {
 			return err
 		}
@@ -63,6 +68,30 @@ var getPromptCmd = &cobra.Command{
 
 		return nil
 	},
+}
+
+// loadPromptRef resolves an MLflow prompt reference (name, name@alias, or
+// name/version) into a RegisteredModel, preserving the CLI's JSON shape. The
+// alias/version forms wrap the single ModelVersion so callers always get a
+// RegisteredModel with LatestVersions.
+func loadPromptRef(ctx context.Context, client *mlflow.Client, ref string) (*mlflow.RegisteredModel, error) {
+	name, alias, version := mlflow.ParsePromptRef(ref)
+	switch {
+	case alias != "":
+		mv, err := client.Registry.ModelByAlias(ctx, name, alias)
+		if err != nil {
+			return nil, err
+		}
+		return &mlflow.RegisteredModel{Name: name, LatestVersions: []mlflow.ModelVersion{*mv}}, nil
+	case version != "":
+		mv, err := client.Registry.ModelVersion(ctx, name, version)
+		if err != nil {
+			return nil, err
+		}
+		return &mlflow.RegisteredModel{Name: name, LatestVersions: []mlflow.ModelVersion{*mv}}, nil
+	default:
+		return client.Registry.Model(ctx, name)
+	}
 }
 
 func init() {
