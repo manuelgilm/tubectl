@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/manuelgilm/tubectl/internal/mlflow"
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/spf13/cobra"
 )
 
@@ -29,13 +29,16 @@ func TestResolveExperimentID(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"experiments": [
-			{"id": "0", "name": "Default"},
-			{"id": "7", "name": "gateway/chat"}
-		]}`))
+			{"experiment_id": "0", "name": "Default"},
+			{"experiment_id": "7", "name": "gateway/chat"}
+		], "next_page_token": ""}`))
 	}))
 	defer srv.Close()
 
-	client := mlflow.NewClient("", "", srv.URL)
+	client, err := mlflow.New(mlflow.WithTrackingURI(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
 
