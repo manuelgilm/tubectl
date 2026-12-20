@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/manuelgilm/tubectl/internal/ai"
-	"github.com/manuelgilm/tubectl/internal/mlflow"
 	"github.com/manuelgilm/tubectl/internal/prompting"
 	"github.com/manuelgilm/tubectl/internal/storage/postgres"
 	"github.com/manuelgilm/tubectl/internal/youtube"
@@ -22,6 +22,18 @@ import (
 
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// newTestMlflowClient builds a library MLflow client pointed at the given URL.
+func newTestMlflowClient(serverURL string) *mlflow.Client {
+	c, err := mlflow.New(
+		mlflow.WithTrackingURI(serverURL),
+		mlflow.WithBasicAuth("u", "p"),
+	)
+	if err != nil {
+		panic(err)
+	}
+	return c
 }
 
 func TestBackoff(t *testing.T) {
@@ -248,7 +260,7 @@ func TestSystemPromptFallback(t *testing.T) {
 	})
 
 	t.Run("empty prompt name", func(t *testing.T) {
-		w := &Worker{cfg: Config{}, mlflow: mlflow.NewClient("u", "p", "http://127.0.0.1:1"), log: logger}
+		w := &Worker{cfg: Config{}, mlflow: newTestMlflowClient("http://127.0.0.1:1"), log: logger}
 		got := w.systemPrompt(ctx, "world", logger)
 		want := prompting.DefaultBotSystemText("world")
 		if got != want {
@@ -269,7 +281,7 @@ func TestSystemPromptFallback(t *testing.T) {
 
 		w := &Worker{
 			cfg:    Config{PromptName: "test-prompt"},
-			mlflow: mlflow.NewClient("u", "p", server.URL),
+			mlflow: newTestMlflowClient(server.URL),
 			log:    logger,
 		}
 		got := w.systemPrompt(ctx, "world", logger)
@@ -286,7 +298,7 @@ func TestSystemPromptFallback(t *testing.T) {
 
 		w := &Worker{
 			cfg:    Config{PromptName: "test-prompt"},
-			mlflow: mlflow.NewClient("u", "p", server.URL),
+			mlflow: newTestMlflowClient(server.URL),
 			log:    logger,
 		}
 		got := w.systemPrompt(ctx, "world", logger)
@@ -305,7 +317,7 @@ func TestSystemPromptFallback(t *testing.T) {
 
 		w := &Worker{
 			cfg:    Config{PromptName: "test-prompt"},
-			mlflow: mlflow.NewClient("u", "p", server.URL),
+			mlflow: newTestMlflowClient(server.URL),
 			log:    logger,
 		}
 		got := w.systemPrompt(ctx, "world", logger)

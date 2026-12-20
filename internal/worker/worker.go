@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/manuelgilm/mlflow-go"
 	"github.com/manuelgilm/tubectl/internal/ai"
-	"github.com/manuelgilm/tubectl/internal/mlflow"
 	"github.com/manuelgilm/tubectl/internal/prompting"
 	"github.com/manuelgilm/tubectl/internal/storage/postgres"
 	"github.com/manuelgilm/tubectl/internal/youtube"
@@ -106,7 +106,15 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if cfg.PromptName != "" {
 		w.promptRef = cfg.PromptName
 		if secrets.MLflowUsername != "" && secrets.MLflowPassword != "" {
-			w.mlflow = mlflow.NewClient(secrets.MLflowUsername, secrets.MLflowPassword, cfg.MLflowServer)
+			client, err := mlflow.New(
+				mlflow.WithTrackingURI(cfg.MLflowServer),
+				mlflow.WithBasicAuth(secrets.MLflowUsername, secrets.MLflowPassword),
+			)
+			if err != nil {
+				logger.Warn("could not build MLflow client; using default prompt", "error", err)
+			} else {
+				w.mlflow = client
+			}
 		}
 	}
 
@@ -645,10 +653,10 @@ func (w *Worker) transcript(ctx context.Context, videoID string, logger *slog.Lo
 // The viewer comment is sent separately as the user message.
 func (w *Worker) systemPrompt(ctx context.Context, transcript string, logger *slog.Logger) string {
 	if w.mlflow != nil && w.cfg.PromptName != "" {
-		registered, err := w.mlflow.GetPromptRef(ctx, w.cfg.PromptName)
+		template, err := w.mlflow.Prompts.Load(ctx, w.cfg.PromptName)
 		if err != nil {
 			logger.Warn("could not load MLflow prompt; using default", "prompt", w.cfg.PromptName, "error", err)
-		} else if template := registered.PromptText(); template != "" {
+		} else if template != "" {
 			return prompting.RenderSystemTemplate(template, transcript)
 		}
 	}
