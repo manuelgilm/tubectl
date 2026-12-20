@@ -349,8 +349,22 @@ func (w *Worker) pollVideo(ctx context.Context, videoID string, logger *slog.Log
 			}
 			last = &cursorPoint{published: published, id: commentID}
 
+			replies := thread.Snippet.Replies.Comments
+			if len(replies) < thread.Snippet.TotalReplyCount {
+				// YouTube only returns a limited number of replies inline (often
+				// none for a video listing); fetch the full list so the bot's own
+				// replies are detected and stored.
+				fetched, err := w.bot.ListCommentReplies(ctx, commentID)
+				if err != nil {
+					logger.Warn("could not list replies; reply detection may be incomplete",
+						"video_id", videoID, "comment_id", commentID, "error", err)
+				} else {
+					replies = fetched
+				}
+			}
+
 			alreadyReplied := false
-			for _, reply := range thread.Snippet.Replies.Comments {
+			for _, reply := range replies {
 				if w.botChannelID != "" && reply.Snippet.AuthorChannelID.Value == w.botChannelID {
 					alreadyReplied = true
 				}
