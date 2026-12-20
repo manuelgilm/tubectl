@@ -96,8 +96,10 @@ chore(ci): ...
 Releases are driven by the `version` file.
 
 1. Update `version` to the next semver value (no leading `v`).
-2. Commit and merge the change to `main`.
-3. `.github/workflows/release.yaml` creates the `v<version>` tag at the merge
+2. Add a `## [<version>]` entry to `CHANGELOG.md`; the release workflow uses
+   that section as the GitHub Release notes.
+3. Commit and merge the change to `main`.
+4. `.github/workflows/release.yaml` creates the `v<version>` tag at the merge
    commit and publishes the GitHub Release.
 
 Use **Actions → Release → Run workflow** to retry a failed release. The workflow
