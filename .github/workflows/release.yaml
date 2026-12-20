@@ -49,6 +49,7 @@ jobs:
             exit 1
           fi
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Release tag: v$VERSION"
 
       - name: Check existing tag
@@ -79,6 +80,22 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Extract release notes
+        if: steps.release.outputs.skip != 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v ver="$VERSION" '
+            index($0, "## [" ver "]") == 1 { found = 1; next }
+            found && substr($0, 1, 4) == "## [" { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no section for version $VERSION"
+            exit 1
+          fi
+
       - name: Run tests
         if: steps.release.outputs.skip != 'true'
         run: go test ./...
@@ -96,10 +113,10 @@ jobs:
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             gh release create "$TAG" bin/tubectl \
               --title "Release $TAG" \
-              --generate-notes
+              --notes-file release-notes.md
           else
             gh release create "$TAG" bin/tubectl \
               --target "$GITHUB_SHA" \
               --title "Release $TAG" \
-              --generate-notes
+              --notes-file release-notes.md
           fi

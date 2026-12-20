@@ -446,11 +446,13 @@ requests.
 
 ### Release workflow
 
-Releases are driven by the `version` file at the repository root. Merging a
-change to `version` into `main` makes `.github/workflows/release.yaml` create
-the `v<version>` tag at the merge commit, build `tubectl`, and publish the
-GitHub Release. Manually pushed tags do not trigger a release; use
-**Actions → Release → Run workflow** to retry.
+Releases are driven by the `version` file at the repository root. Before
+releasing, add an entry for the new version to `CHANGELOG.md`; the workflow
+pulls the GitHub Release notes from that section and fails if it is missing.
+Merging a change to `version` into `main` makes
+`.github/workflows/release.yaml` create the `v<version>` tag at the merge
+commit, build `tubectl`, and publish the GitHub Release. Manually pushed tags
+do not trigger a release; use **Actions → Release → Run workflow** to retry.
 
 ## Two tokens
 
