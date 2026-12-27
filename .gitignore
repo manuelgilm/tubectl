@@ -18,6 +18,11 @@ crash.log
 !*.tfvars.example
 backend.hcl
 
+# Local agent tooling and diagram sessions
+.agents/
+.archify/
+.claude/
+
 # IDE
 .vscode/
 .idea/
