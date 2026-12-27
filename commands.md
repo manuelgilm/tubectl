@@ -139,9 +139,9 @@ tubectl trace list
 tubectl trace get tr-4bf92f3577b34da6a3ce929d0e0e4736
 ```
 
-> **Note:** `get` uses the MLflow v3 trace API
-> (`/api/3.0/mlflow/traces/get`) for full span data and previews; `list` uses
-> the legacy v2 search API (`/api/2.0/mlflow/traces`).
+> **Note:** Both commands use the MLflow v3 trace API: `get` calls
+> `/api/3.0/mlflow/traces/get` for full span data and previews, and `list`
+> calls `/api/3.0/mlflow/traces/search` with a `locations` payload.
 
 ## Notes
 
