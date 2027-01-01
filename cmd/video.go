@@ -39,8 +39,12 @@ Requires --video-id and --text.
 By default a confirmation prompt is shown before posting.
 Use --auto-approve to skip the prompt.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := confirmAction(cmd, fmt.Sprintf("Post comment %q on video %s? [y/N]: ", postCommentArgs.text, postCommentArgs.videoID), postCommentArgs.autoApprove); err != nil {
+		confirmed, err := confirmAction(cmd, fmt.Sprintf("Post comment %q on video %s? [y/N]: ", postCommentArgs.text, postCommentArgs.videoID), postCommentArgs.autoApprove)
+		if err != nil {
 			return err
+		}
+		if !confirmed {
+			return nil
 		}
 
 		client, err := loadClient(cmd.Context())

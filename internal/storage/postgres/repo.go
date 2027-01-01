@@ -63,11 +63,10 @@ func (r *Repo) UpsertVideo(ctx context.Context, v Video) error {
 			transcript_status, enabled, registered_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 		ON CONFLICT (id) DO UPDATE SET
-			title = EXCLUDED.title,
-			description = EXCLUDED.description,
-			channel_id = EXCLUDED.channel_id,
-			published_at = EXCLUDED.published_at,
-			transcript_status = EXCLUDED.transcript_status,
+			title = CASE WHEN EXCLUDED.title <> '' THEN EXCLUDED.title ELSE videos.title END,
+			description = CASE WHEN EXCLUDED.description <> '' THEN EXCLUDED.description ELSE videos.description END,
+			channel_id = CASE WHEN EXCLUDED.channel_id <> '' THEN EXCLUDED.channel_id ELSE videos.channel_id END,
+			published_at = CASE WHEN EXCLUDED.published_at IS NOT NULL THEN EXCLUDED.published_at ELSE videos.published_at END,
 			enabled = EXCLUDED.enabled,
 			updated_at = now()`,
 		v.ID, v.Title, v.Description, v.ChannelID, v.PublishedAt, v.TranscriptStatus, v.Enabled)
