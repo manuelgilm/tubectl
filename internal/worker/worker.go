@@ -22,14 +22,53 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxReplyRunes = 9000
+const (
+	maxReplyRunes    = 9000
+	maxReplyAttempts = 5
+)
+
+type workerRepo interface {
+	ClaimForPosting(ctx context.Context, commentID string) (bool, error)
+	CountPostedToday(ctx context.Context) (int, error)
+	DisableAllVideos(ctx context.Context) error
+	EnsureReplyJob(ctx context.Context, commentID string) error
+	FinishJobRun(ctx context.Context, id int64, status string, processed, posted, failed int, errMessage string) error
+	GetComment(ctx context.Context, id string) (*postgres.Comment, error)
+	GetCursor(ctx context.Context, scope string) (*postgres.Cursor, error)
+	GetTranscript(ctx context.Context, videoID, language string) (*postgres.Transcript, error)
+	ListEnabledVideos(ctx context.Context) ([]postgres.Video, error)
+	ListReplyJobs(ctx context.Context, limit int) ([]postgres.ReplyJob, error)
+	MarkDrafted(ctx context.Context, commentID, draft, model, promptRef string) error
+	MarkFailed(ctx context.Context, commentID, errMessage string, nextAttempt sql.NullTime) error
+	MarkPosted(ctx context.Context, commentID, postedID, draft string) error
+	MarkSkipped(ctx context.Context, commentID, reason string) error
+	RequeuePosting(ctx context.Context, commentID, state string) error
+	SaveReplyAttempt(ctx context.Context, commentID string, attemptNo int, state, model, promptRef, promptText, draft, errMessage string) error
+	SaveTranscript(ctx context.Context, t postgres.Transcript) error
+	SetCursor(ctx context.Context, c postgres.Cursor) error
+	SetVideoTranscriptStatus(ctx context.Context, videoID, status string) error
+	StartJobRun(ctx context.Context, runID, jobName string) (int64, error)
+	UpsertComment(ctx context.Context, c postgres.Comment) error
+	UpsertVideo(ctx context.Context, v postgres.Video) error
+}
+
+type youtubeAPI interface {
+	GetCommentThreadsPage(ctx context.Context, videoID, pageToken string, maxResults int, order string) (*youtube.CommentThreadsPage, error)
+	GetVideo(ctx context.Context, videoID string) (*youtube.Video, error)
+	ListCommentReplies(ctx context.Context, parentID string) ([]youtube.Comment, error)
+	ReplyToComment(ctx context.Context, parentID, text string) (*youtube.Comment, error)
+}
+
+type transcriptAPI interface {
+	DownloadTranscript(ctx context.Context, videoID, language string) (*youtube.Transcript, error)
+}
 
 type Worker struct {
 	cfg    Config
 	log    *slog.Logger
-	repo   *postgres.Repo
-	bot    *youtube.Client
-	owner  *youtube.Client
+	repo   workerRepo
+	bot    youtubeAPI
+	owner  transcriptAPI
 	mlflow *mlflow.Client
 
 	botChannelID string
@@ -69,6 +108,17 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		return err
 	}
 
+	repo := postgres.NewRepo(db)
+	release, acquired, err := repo.AcquireRunLock(ctx)
+	if err != nil {
+		return err
+	}
+	if !acquired {
+		logger.Info("another worker run is already active; skipping this cycle")
+		return nil
+	}
+	defer release()
+
 	botToken, err := youtube.TokenFromSecret(ctx, secrets.YouTubeClientID, secrets.YouTubeClientSecret, secrets.YouTubeRefreshToken)
 	if err != nil {
 		return fmt.Errorf("load bot token: %w", err)
@@ -95,7 +145,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	w := &Worker{
 		cfg:          cfg,
 		log:          logger,
-		repo:         postgres.NewRepo(db),
+		repo:         repo,
 		bot:          botClient,
 		owner:        ownerClient,
 		botChannelID: channel.ID,
@@ -490,6 +540,22 @@ func (w *Worker) processReplies(ctx context.Context, logger *slog.Logger) (int, 
 			job.State = "drafted"
 		}
 
+		if job.State == "failed" && strings.TrimSpace(job.Draft.String) != "" {
+			// The previous post may have reached YouTube even though the job was
+			// marked failed. Reconcile before retrying so we do not double-post.
+			reconciled, err := w.reconcilePosting(ctx, comment.ID, job.Draft.String)
+			if err != nil {
+				jobLog.Error("could not reconcile failed post", "error", err)
+				failed++
+				continue
+			}
+			if reconciled {
+				jobLog.Info("reconciled previously posted reply for failed job")
+				posted++
+				continue
+			}
+		}
+
 		draft := job.Draft.String
 		promptText := ""
 		if job.State == "pending" || strings.TrimSpace(draft) == "" {
@@ -507,17 +573,21 @@ func (w *Worker) processReplies(ctx context.Context, logger *slog.Logger) (int, 
 				failed++
 				continue
 			}
-			if err := w.repo.MarkDrafted(ctx, comment.ID, draft, w.cfg.Model, w.promptRef); err != nil {
-				jobLog.Error("could not store draft", "error", err)
-				failed++
-				continue
+			if w.cfg.DryRun {
+				jobLog.Info("dry run: reply generated; not saving draft", "chars", len([]rune(draft)))
+			} else {
+				if err := w.repo.MarkDrafted(ctx, comment.ID, draft, w.cfg.Model, w.promptRef); err != nil {
+					jobLog.Error("could not store draft", "error", err)
+					failed++
+					continue
+				}
+				job.Draft = sql.NullString{String: draft, Valid: true}
+				if err := w.repo.SaveReplyAttempt(ctx, comment.ID, job.Attempts+1, "drafted",
+					w.cfg.Model, w.promptRef, promptText, draft, ""); err != nil {
+					jobLog.Warn("could not save reply attempt", "error", err)
+				}
+				jobLog.Info("reply drafted", "chars", len([]rune(draft)))
 			}
-			job.Draft = sql.NullString{String: draft, Valid: true}
-			if err := w.repo.SaveReplyAttempt(ctx, comment.ID, job.Attempts+1, "drafted",
-				w.cfg.Model, w.promptRef, promptText, draft, ""); err != nil {
-				jobLog.Warn("could not save reply attempt", "error", err)
-			}
-			jobLog.Info("reply drafted", "chars", len([]rune(draft)))
 		}
 
 		if w.cfg.DryRun {
@@ -596,6 +666,18 @@ func (w *Worker) reconcilePosting(ctx context.Context, commentID, draft string) 
 
 func (w *Worker) failJob(ctx context.Context, job postgres.ReplyJob, cause error, promptText string, logger *slog.Logger) {
 	attempt := job.Attempts + 1
+	if attempt >= maxReplyAttempts {
+		reason := fmt.Sprintf("max attempts reached (%d): %v", maxReplyAttempts, cause)
+		if err := w.repo.MarkSkipped(ctx, job.CommentID, reason); err != nil {
+			logger.Error("could not mark reply skipped", "error", err)
+		}
+		if err := w.repo.SaveReplyAttempt(ctx, job.CommentID, attempt, "skipped",
+			w.cfg.Model, w.promptRef, promptText, job.Draft.String, cause.Error()); err != nil {
+			logger.Warn("could not save skipped attempt", "error", err)
+		}
+		logger.Error("reply skipped after max attempts", "attempt", attempt, "error", cause)
+		return
+	}
 	next := time.Now().UTC().Add(backoff(attempt))
 	if err := w.repo.MarkFailed(ctx, job.CommentID, cause.Error(), sqlNullTime(next)); err != nil {
 		logger.Error("could not mark reply failed", "error", err)
