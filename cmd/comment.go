@@ -21,20 +21,20 @@ var (
 	}
 )
 
-func confirmAction(cmd *cobra.Command, prompt string, autoApprove bool) error {
+func confirmAction(cmd *cobra.Command, prompt string, autoApprove bool) (bool, error) {
 	if autoApprove {
-		return nil
+		return true, nil
 	}
 	_, _ = fmt.Fprint(cmd.ErrOrStderr(), prompt)
 	var response string
-	if _, err := fmt.Scanln(&response); err != nil {
-		return fmt.Errorf("reading confirmation (use --auto-approve in non-interactive mode): %w", err)
+	if _, err := fmt.Fscanln(cmd.InOrStdin(), &response); err != nil {
+		return false, fmt.Errorf("reading confirmation (use --auto-approve in non-interactive mode): %w", err)
 	}
 	if response != "y" && response != "Y" {
 		fmt.Println("Cancelled.")
-		return nil
+		return false, nil
 	}
-	return nil
+	return true, nil
 }
 
 var replyToCommentCmd = &cobra.Command{
@@ -46,8 +46,12 @@ var replyToCommentCmd = &cobra.Command{
 By default a confirmation prompt is shown before posting.
 Use --auto-approve to skip the prompt.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := confirmAction(cmd, fmt.Sprintf("Post reply %q? [y/N]: ", replyToCommentArgs.text), replyToCommentArgs.autoApprove); err != nil {
+		confirmed, err := confirmAction(cmd, fmt.Sprintf("Post reply %q? [y/N]: ", replyToCommentArgs.text), replyToCommentArgs.autoApprove)
+		if err != nil {
 			return err
+		}
+		if !confirmed {
+			return nil
 		}
 
 		client, err := loadClient(cmd.Context())
@@ -72,8 +76,12 @@ var deleteCommentCmd = &cobra.Command{
 By default a confirmation prompt is shown before deleting.
 Use --force to skip the prompt.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := confirmAction(cmd, fmt.Sprintf("Delete comment %s? This cannot be undone. [y/N]: ", deleteCommentArgs.commentID), deleteCommentArgs.force); err != nil {
+		confirmed, err := confirmAction(cmd, fmt.Sprintf("Delete comment %s? This cannot be undone. [y/N]: ", deleteCommentArgs.commentID), deleteCommentArgs.force)
+		if err != nil {
 			return err
+		}
+		if !confirmed {
+			return nil
 		}
 
 		client, err := loadClient(cmd.Context())
